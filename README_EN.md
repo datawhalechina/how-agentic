@@ -66,7 +66,7 @@ Once you have the shared foundation, pick any chapter according to your interest
 The manuscript and companion code are organized separately so each chapter can be configured and run independently. See the [Companion Code Guide](docs/en/guide/code.md) for full details.
 
 - **Local Execution**: Open the target chapter folder and follow its `README.md` to set up the environment. For chapters requiring shared datasets or assets, download and unpack the unified resource bundle once following [`resources/下载与放置.md`](resources/下载与放置.md).
-- **Cloud Execution (Recommended for GPU Chapters)**: Use the [AutoDL Public Image (Coming Soon)](#), which pre-packages CPU/API environments, GPU environments for Chapters 5, 8, and 9, and shared assets. See the [AutoDL Environment Guide](deployment/autodl/README.md) for instructions, and [AMD Compute Support (Coming Soon)](deployment/amd/README.md) for AMD compute resources.
+- **Cloud Execution (Recommended for GPU Chapters)**: Use the [AutoDL Public Image (Coming Soon)](#), which pre-packages CPU/API environments, GPU environments for Chapters 5, 8, and 9, and shared assets. See the [AutoDL Environment Guide](deployment/autodl/README.md) for instructions, and [AMD Compute Support](docs/en/guide/amd.md) for AMD Radeon Cloud GPU instances, public template launch, and free Token Factory APIs.
 
 ### PDF Download
 

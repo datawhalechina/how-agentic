@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="530" viewBox="0 0 1280 530" role="img" aria-label="How-Agentic 全书十章在 AMD Radeon Cloud 上的运行支持与架构图">
+  <desc>展示 How-Agentic 第 1 至 10 章如何与 Radeon Cloud Token Factory、W7900D ROCm 容器（含 rocm_runtime_patch 自动补丁与 rc-tunnel 网页隧道）及本地电脑协同运行。</desc>
+  <rect width="1280" height="530" rx="18" fill="#FFFFFF"/>
+
+  <text x="36" y="40" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="700" fill="#182A41">How-Agentic 全书章节 × AMD Radeon Cloud 能力映射全景图</text>
+
+  <!-- Legend -->
+  <rect x="830" y="18" width="132" height="28" rx="14" fill="#EAF4E8" stroke="#42784D" stroke-width="1.5"/>
+  <text x="896" y="37" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#2B5E35">✓ 云端直接支持</text>
+  <rect x="974" y="18" width="136" height="28" rx="14" fill="#FFF3D4" stroke="#987022" stroke-width="1.5"/>
+  <text x="1042" y="37" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#7A520B">◐ 云地协同 / 局部</text>
+  <rect x="1122" y="18" width="126" height="28" rx="14" fill="#F1F5F9" stroke="#64748B" stroke-width="1.5"/>
+  <text x="1185" y="37" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#475569">○ 本地运行范围</text>
+
+  <!-- Zone 1: Token Factory + CPU/Small ROCm -->
+  <rect x="28" y="62" width="600" height="212" rx="16" fill="#EAF4E8" stroke="#42784D" stroke-width="2.2"/>
+  <text x="48" y="92" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="17" font-weight="700" fill="#182A41">一、Agent 基础与应用层（Token Factory 免费 API + 容器环境）</text>
+
+  <rect x="48" y="108" width="272" height="70" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.5"/>
+  <text x="62" y="132" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#182A41">✓ 第 1–4 章：智能体基础（上篇）</text>
+  <text x="62" y="153" font-family="system-ui, sans-serif" font-size="12" fill="#243B53">Loop · Harness · MCP/Skills · 3-4 前缀缓存</text>
+  <text x="62" y="170" font-family="system-ui, sans-serif" font-size="11" fill="#7A520B">*Tavily/高德外网代理拦截，实时联网建议本机跑</text>
+
+  <rect x="336" y="108" width="272" height="70" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.5"/>
+  <text x="350" y="132" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#182A41">✓ 第 5 章：Feya 助手与 5-1~5-4</text>
+  <text x="350" y="153" font-family="system-ui, sans-serif" font-size="12" fill="#243B53">时序记忆 · 原文回读 · A-MEM 向量扩展</text>
+  <text x="350" y="170" font-family="system-ui, sans-serif" font-size="11" fill="#2B5E35">运行时补丁自动兼容 thinking 参数 + rc-tunnel</text>
+
+  <rect x="48" y="190" width="272" height="68" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.5"/>
+  <text x="62" y="214" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#182A41">✓ 第 6 章：咕铛的厨房（多智能体）</text>
+  <text x="62" y="235" font-family="system-ui, sans-serif" font-size="12" fill="#243B53">内置静态 FFmpeg 合成 · Token Factory VLM 审阅</text>
+  <text x="62" y="251" font-family="system-ui, sans-serif" font-size="11" fill="#2B5E35">成片回放、时间线剪辑与火山方舟接口均直通</text>
+
+  <rect x="336" y="190" width="272" height="68" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.5"/>
+  <text x="350" y="214" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#182A41">✓ 第 7 章：灯火小镇（自进化）</text>
+  <text x="350" y="235" font-family="system-ui, sans-serif" font-size="12" fill="#243B53">小镇网页交互 + 7-1~7-3 技能与代码演化</text>
+  <text x="350" y="170" font-family="system-ui, sans-serif" font-size="11" fill="#2B5E35"/>
+  <text x="350" y="251" font-family="system-ui, sans-serif" font-size="11" fill="#2B5E35">纯标准库 + Token Factory 免费驱动 + rc-tunnel</text>
+
+  <!-- Zone 2: W7900D 48GB ROCm GPU Training & Eval -->
+  <rect x="652" y="62" width="600" height="212" rx="16" fill="#EAF2FB" stroke="#316799" stroke-width="2.2"/>
+  <text x="672" y="92" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="17" font-weight="700" fill="#182A41">二、GPU 训练与策略评测层（Radeon PRO W7900D 48GB · ROCm 10.1）</text>
+
+  <rect x="672" y="108" width="560" height="70" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.8"/>
+  <text x="688" y="132" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#2B5E35">✓ 实验 5-5：Feya 记忆整理微调（Qwen3-4B LoRA SFT + 三方评测）</text>
+  <text x="688" y="155" font-family="system-ui, sans-serif" font-size="12" fill="#243B53">原生 BF16 + SDPA 零改码；推荐 --batch-size 2 --accumulation 8 稳跑 48GB 单卡</text>
+
+  <rect x="672" y="190" width="272" height="68" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.8"/>
+  <text x="686" y="214" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#2B5E35">✓ 实验 9-2：SmolVLA 云端训练导出</text>
+  <text x="686" y="235" font-family="system-ui, sans-serif" font-size="12" fill="#243B53">rocm_ch09_run.py + PyAV 自动解码补丁</text>
+  <text x="686" y="251" font-family="system-ui, sans-serif" font-size="11" fill="#1F5B8C">显存仅占 ~7 GiB，导出策略包回本机跑仿真</text>
+
+  <rect x="960" y="190" width="272" height="68" rx="10" fill="#FFFFFF" stroke="#987022" stroke-width="1.8"/>
+  <text x="974" y="214" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#7A520B">◐ 第 8 章：Agentic RL（分级限制）</text>
+  <text x="974" y="235" font-family="system-ui, sans-serif" font-size="12" fill="#243B53">✓ 8-2/8-4 环境 + rocm_ch08_eval 对比</text>
+  <text x="974" y="251" font-family="system-ui, sans-serif" font-size="11" fill="#B83227">⛔ 8-1/8-3 训练超容器内存/显存/存储限制</text>
+
+  <!-- Zone 3: Non-invasive Adapter Layer + Local Synergy -->
+  <rect x="28" y="294" width="760" height="212" rx="16" fill="#EEEAF7" stroke="#725692" stroke-width="2.2"/>
+  <text x="48" y="324" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="17" font-weight="700" fill="#182A41">三、deployment/amd/ 零侵入适配层（原 code/ 目录 0 行改动）</text>
+
+  <rect x="48" y="340" width="232" height="146" rx="10" fill="#FFFFFF" stroke="#725692" stroke-width="1.5"/>
+  <text x="62" y="366" font-family="monospace" font-size="13" font-weight="700" fill="#523770">radeon_setup.py</text>
+  <text x="62" y="390" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• 锁住系统 ROCm Torch 2.14</text>
+  <text x="62" y="412" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• 绕开 4 GiB /tmp 容量陷阱</text>
+  <text x="62" y="434" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• 自动探测 /models 零拷贝软链</text>
+  <text x="62" y="456" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• 一键配 Token Factory 与隧道</text>
+
+  <rect x="294" y="340" width="232" height="146" rx="10" fill="#FFFFFF" stroke="#725692" stroke-width="1.5"/>
+  <text x="308" y="366" font-family="monospace" font-size="12.5" font-weight="700" fill="#523770">rocm_runtime_patch.py</text>
+  <text x="308" y="390" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• 自动转换 thinking 参数防 400</text>
+  <text x="308" y="412" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• 集群代理感知 ModelScope 下载</text>
+  <text x="308" y="434" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• torchcodec → PyAV 无感垫片</text>
+  <text x="308" y="456" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• 随各章 venv 启动自动生效</text>
+
+  <rect x="540" y="340" width="228" height="146" rx="10" fill="#FFFFFF" stroke="#725692" stroke-width="1.5"/>
+  <text x="554" y="366" font-family="monospace" font-size="13" font-weight="700" fill="#523770">ROCm 专属入口 &amp; 隧道</text>
+  <text x="554" y="390" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• quickstart.ipynb 模板主页</text>
+  <text x="554" y="412" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• rocm_ch09_run.py (SmolVLA)</text>
+  <text x="554" y="434" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• rocm_ch08_eval.py + check-gpu</text>
+  <text x="554" y="456" font-family="system-ui, sans-serif" font-size="12" fill="#2D2240">• rc-tunnel 暴露网页工作台</text>
+
+  <!-- Zone 4: Local Excluded Scope -->
+  <rect x="808" y="294" width="444" height="212" rx="16" fill="#F8FAFC" stroke="#94A3B8" stroke-width="2"/>
+  <text x="828" y="324" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="17" font-weight="700" fill="#182A41">四、本地运行范围（与 AutoDL 镜像一致）</text>
+
+  <rect x="828" y="340" width="404" height="68" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="844" y="364" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#334155">○ 第 9 章物理仿真渲染（9-1 / 9-3 / 小食铺界面）</text>
+  <text x="844" y="388" font-family="system-ui, sans-serif" font-size="12" fill="#475569">云容器无桌面 Vulkan 显示；云端训完 9-2 导出 tar.gz 回本地驱动</text>
+
+  <rect x="828" y="418" width="404" height="68" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="844" y="442" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#334155">○ 第 10 章 Agent 工作台（Docker 沙盒容器）</text>
+  <text x="844" y="466" font-family="system-ui, sans-serif" font-size="12" fill="#475569">云容器不支持嵌套 Docker；本机开 Docker 并直连免费 Token Factory API</text>
+</svg>

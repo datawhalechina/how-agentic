@@ -1,0 +1,142 @@
+# AMD Radeon Cloud Compute & Model Guide
+
+- **Sign Up / Log In**: <https://developer.amd.com.cn/login?source=91kadjjnI>
+- **Radeon Cloud Console**: <https://developer.amd.com.cn/radeon/?source=91kadjjnI>
+- **How-Agentic Public Template**: [Radeon Cloud Gallery · How-Agentic](https://developer.amd.com.cn/radeon/gallery?source=91kadjjnI)
+
+If you do not have a local GPU or prefer a ready-to-run cloud environment, you can run **How-Agentic** on **AMD Radeon Cloud**. It provides **AMD Radeon PRO W7900D (48 GB VRAM, ROCm 10.1)** container instances alongside **Token Factory** (daily free online LLM/VLM API quota without launching a GPU instance). All ROCm environment isolation, Token Factory protocol shims, `/models` mount detection, and Chapter 9 video decoding adapters live under [`deployment/amd/`](../../../deployment/amd/README.md) with **zero modifications** to `code/`.
+
+![How-Agentic × AMD Radeon Cloud 4-Step Workflow](../../assets/amd/00-overall-workflow.svg)
+
+*Figure 1 End-to-end 4-step workflow: register for 100 developer points → redeem & top up cloud compute credits → pick Token Factory API or the How-Agentic public template → run experiments & destroy the instance when finished.*
+
+---
+
+## 1. Registration & Credit Redemption
+
+Your Radeon Cloud China account binds to the **AMD AI Developer Program China Portal**, and developer points convert to cloud credits via a voucher string:
+
+![Three Credit Types & Two-Step Redemption Flow](../../assets/amd/01-credits-flow.svg)
+
+*Figure 2 Relationship and expiration rules across Portal Developer Points, Cloud Compute Credits, and daily free Token Factory quota (`pts`).*
+
+### Step 1: Register & Claim 100 Developer Points
+
+Scan the QR code below or open <https://developer.amd.com.cn/login?source=91kadjjnI> to sign in via phone/email verification code, password, or WeChat / ModelScope / CSDN / GitHub. New accounts receive **100 Developer Points** (= 100 single-GPU hours). Additional event `DP-` codes can be redeemed on the **[Points Supply Station](https://developer.amd.com.cn/points/devpoints?source=91kadjjnI)**.
+
+![Scan QR Code to Log In](../../assets/amd/screenshots/00-qr-login.png)
+
+*Figure 3 Scan with WeChat or a browser to open the AMD AI Developer Program sign-in page.*
+
+![AMD AI Developer Portal Login](../../assets/amd/screenshots/01-login.png)
+
+*Figure 4 Sign in with phone/email verification code or password, or one-click via WeChat / ModelScope / CSDN / GitHub.*
+
+![Portal Home & Developer Points](../../assets/amd/screenshots/02-portal-home.png)
+
+*Figure 5 Your Developer Points balance appears on the portal home card; click "兑取算力 →" to generate a compute voucher.*
+
+### Step 2: Convert Points to Cloud Credits (2 Steps)
+
+1. **Generate a voucher string on the portal**: Visit **[Redeem Compute](https://developer.amd.com.cn/points/redeem?source=91kadjjnI)** (`1 point = 1 hour`, up to **20 points/day**) and copy the full voucher string from the redemption history (**valid for 30 days** before redemption).
+2. **Redeem in Radeon Cloud**: Open **[Credits & Usage](https://developer.amd.com.cn/radeon/activity?source=91kadjjnI)** → **Redeem credits** → paste the full string (ignore the `RDN-` placeholder format) → **Redeem** (**valid for 90 days** once credited; `1 GPU · 16 vCPU · 55 GB` bills `1 credit/hour` rounded up per started hour).
+
+![Portal Points Redemption Page](../../assets/amd/screenshots/04-points-redeem.png)
+
+*Figure 6 Generate and copy the full compute voucher string on the portal.*
+
+![Radeon Cloud Credits & Usage Dialog](../../assets/amd/screenshots/07-redeem-dialog.png)
+
+*Figure 7 Paste the voucher string into Radeon Cloud's Redeem dialog to credit your GPU hours.*
+
+---
+
+## 2. Selecting a Template & Launching Your Environment
+
+Each account runs at most **1 active instance** at a time. Choose your launch path below:
+
+![Launch Path Decision Tree & Container Storage Boundaries](../../assets/amd/02-launch-decision.svg)
+
+*Figure 8 Choosing between free Token Factory API, 1-click Gallery Template, Custom Persistent `/workspace` + `/models` mount, and Exclusive Model API.*
+
+- **Prerequisite for local terminal SSH**: Before launching an instance, add your `.pub` key under **[Settings](https://developer.amd.com.cn/radeon/settings?source=91kadjjnI) → SSH Keys**. Instances started without a saved SSH key do not enable `sshd`.
+- **Option A (Recommended — Gallery Public Template)**: Open **[Gallery](https://developer.amd.com.cn/radeon/gallery?source=91kadjjnI)**, search **`How-Agentic`** (or **`Datawhale`**), and click **Launch**. Once `Ready`, click **Open JupyterLab** to enter [`deployment/amd/quickstart.ipynb`](../../../deployment/amd/quickstart.ipynb) directly. *(Note: Gallery launches use temporary storage by default—download checkpoints before destroying.)*
+- **Option B (Multi-day Fine-Tuning — Custom Persistent `/workspace`)**: On the **[Console Home](https://developer.amd.com.cn/radeon/?source=91kadjjnI)**, toggle **Customize**, select **`PyTorch · Latest` (`ROCm 10.1.0 · Python 3.12 · PyTorch 2.14.0`)**, pick a resource pool marked **Available** (e.g. `HF`; a full pool will likely fail to launch), switch storage to **Persistent `/workspace`**, optionally mount a read-only `/models` volume, and choose the shortest **Auto-delete** timer (e.g. `2h`; options vary by pool).
+
+![Radeon Cloud Custom Launch Options](../../assets/amd/screenshots/09-launch-customize.png)
+
+*Figure 9 Custom launch panel: select `PyTorch · Latest`, enable persistent `/workspace`, and optionally mount `/models`.*
+
+![Ready Instance Card](../../assets/amd/screenshots/20-instance-card.png)
+
+*Figure 10 Instance control card with one-click JupyterLab access, SSH command, and Destroy button.*
+
+---
+
+## 3. Powering Course Chapters with Token Factory & Model API
+
+Open **[TOKEN FACTORY](https://developer.amd.com.cn/radeon/tokenfactory?source=91kadjjnI)** to copy the endpoint `https://developer.amd.com.cn/radeon/api/v1` and your API key. **Every API key gets a free daily base quota** (resets at `00:00` Beijing time; base-tier quota and rate may vary with load). Turning on **Credit redemption** spends 1 credit on the first call each day, doubling that day's quota and allowing up to 30 requests/minute. The key works both inside Radeon Cloud containers and from your local machine (including Chapter 10 Docker sandboxes and Claude Code / OpenCode via `https://developer.amd.com.cn/radeon/api`).
+
+![Token Factory API Key Panel](../../assets/amd/screenshots/17-token-factory-top.png)
+
+*Figure 11 Keep **Credit redemption** off for the free daily base tier; copy the endpoint and API key below to call 16 hosted LLMs and VLMs.*
+
+Configure Token Factory once inside the container:
+
+```bash
+export RADEON_API_KEY="rc-your-key"
+python3 deployment/amd/radeon_setup.py configure-token-factory --from-env --model Qwen4-35B-A3B
+```
+
+Need dedicated serving without base-tier rate limits for custom checkpoints (e.g., Chapter 5 LoRA or Chapter 8 RL models)? Switch **Deploy Type** on the console home to **Model API**, click **Custom model**, and fill in the model source and a `vllm serve` command (`1 credit/hour`).
+
+---
+
+## 4. Running Chapters & Platform Boundaries
+
+![How-Agentic Chapter Support & Non-Invasive ROCm Architecture](../../assets/amd/03-chapter-architecture.svg)
+
+*Figure 12 Chapter-by-chapter execution map and `deployment/amd/` runtime shim architecture.*
+
+### Chapter & Experiment Coverage
+
+> ✅ Verified end-to-end on Radeon Cloud (`W7900D 48 GB · 55 GiB RAM · PyTorch · Latest ROCm 10.1`); ◐ Partial or hybrid cloud-local workflow; ⛔ Restricted inside single-GPU containers due to VRAM/RAM/storage quotas, missing desktop/Docker privileges, or outbound proxy filtering (`radeon_setup.py check-gpu` reports exact limits).
+
+| Part / Chapter | Core Experiment / Topic | Token Factory API | W7900D Container (CPU/App) | W7900D Container (ROCm GPU) | Local Hybrid | Status |
+| ---- | ---- | :----: | :----: | :----: | :----: | :----: |
+| **Part I: Agent Fundamentals** | | | | | | |
+| [Ch 1 Understanding Agents](../part01/chapter01.md) · [Code](../../../code/chapter01/README.md) | Travel Assistant Agent Loop, execution & feedback | ✅ | ◐ | | ✅ | ✅ |
+| [Ch 2 Tools and Execution](../part01/chapter02.md) · [Code](../../../code/chapter02/README.md) | Harness, validation, local MCP, Skills, tool discovery | ✅ | ◐ | | ✅ | ✅ |
+| [Ch 3 Understanding Context](../part01/chapter03.md) · [Code](../../../code/chapter03/README.md) | 3-1 Tokenization, 3-2 Compaction, 3-3 KV Cache, 3-4 Prefix Cache | ✅ | ✅ | ✅ | | ✅ |
+| [Ch 4 Knowledge and Memory](../part01/chapter04.md) · [Code](../../../code/chapter04/README.md) | Local dense retrieval + reranking (RAG) & cross-session memory | ✅ | ✅ | ✅ | | ✅ |
+| **Part II: System Design & Practice** | | | | | | |
+| [Ch 5 Agent Memory](../part02/chapter05.md) · [Code](../../../code/chapter05/README.md) | Feya Assistant (`rc-tunnel`), 5-1~5-4 labs, A-MEM extension | ✅ | ✅ | ✅ | | ✅ |
+| [Ch 5 Lab 5-5](../../../code/chapter05/5-5_memory_writer/README.md) | **Feya Memory Writer Fine-Tuning (`Qwen3-4B` LoRA SFT) & Local Eval** | ✅ | ✅ | ✅ | | ✅ |
+| [Ch 6 Multi-Agent Collaboration](../part02/chapter06.md) · [Code](../../../code/chapter06/README.md) | Gudang's Kitchen: orchestration, VLM review & static FFmpeg assembly | ✅ | ✅ | | ◐ | ✅ |
+| [Ch 7 Self-Evolving Agents](../part02/chapter07.md) · [Code](../../../code/chapter07/README.md) | Lantern Town (`rc-tunnel`) & 7-1~7-3 skill/program evolution | ✅ | ✅ | | | ✅ |
+| [Ch 8 Labs 8-2 / 8-4 + Eval](../../../code/chapter08/README.md) | Returns environment & **Base vs GRPO/GiGPO ROCm trajectory evaluation** | | ✅ | ✅ | | ✅ |
+| [Ch 8 Labs 8-1 / 8-3 Online RL](../../../code/chapter08/ENVIRONMENT.md) | **Full-param online `verl` GRPO / GiGPO** (needs 52–84 GiB VRAM, 150 GiB RAM, 100–250 GB disk) | | ⛔ | ⛔ | | ⛔ |
+| [Ch 9 Lab 9-2](../../../code/chapter09/autodl/README.md) | **Robot Snack Shop: SmolVLA VLA policy training, audit & export** | | ✅ | ✅ | ✅ | ✅ |
+| [Ch 9 Labs 9-1 / 9-3 / Sim](../../../code/chapter09/ENVIRONMENT.md) | Dual-arm SAPIEN Vulkan physics rendering & closed-loop control | | ⛔ | ⛔ | ✅ | ◐ |
+| [Ch 10 Agent Infra](../part02/chapter10.md) · [Code](../../../code/chapter10/README.md) | Sandboxed workbench (run Docker locally + free Token Factory API) | ✅ | ⛔ | | ✅ | ◐ |
+
+```bash
+# 1) Inspect W7900D ROCm GPU, container memory/disk quotas, and /models mounts
+python3 deployment/amd/radeon_setup.py doctor
+python3 deployment/amd/radeon_setup.py materials
+
+# 2) Run Chapter 5-5 Qwen3-4B LoRA SFT & local inference eval on W7900D
+python3 deployment/amd/radeon_setup.py check-gpu writer
+python3 deployment/amd/radeon_setup.py install writer && python3 deployment/amd/radeon_setup.py models writer
+python3 deployment/amd/radeon_setup.py run writer -- python run.py prepare
+python3 deployment/amd/radeon_setup.py run writer -- python train.py --model /workspace/how-agentic-data/models/qwen3-4b --output /workspace/how-agentic-data/runs/writer-01 --batch-size 2 --accumulation 8
+
+# 3) Run Chapter 9-2 SmolVLA training & policy export (O(1) PyAV video shim auto-applied)
+python3 deployment/amd/radeon_setup.py check-gpu food
+python3 deployment/amd/radeon_setup.py install food && python3 deployment/amd/radeon_setup.py models food-training
+python3 deployment/amd/radeon_setup.py run food -- python shared/audit_data.py --root /workspace/how-agentic-data/chapter09/data --output /workspace/how-agentic-data/chapter09/prepared
+python3 deployment/amd/radeon_setup.py run food -- python ../../deployment/amd/rocm_ch09_run.py --resources /workspace/how-agentic-data/chapter09 --output /workspace/how-agentic-data/chapter09/results/rocm-01 --run
+
+# 4) Expose Web UI apps (Feya / Film Studio / Lantern Town) via built-in rc-tunnel
+python3 deployment/amd/radeon_setup.py tunnel 18770
+```

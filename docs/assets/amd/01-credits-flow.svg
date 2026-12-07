@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="470" viewBox="0 0 1280 470" role="img" aria-label="Radeon Cloud 三类额度关系与算力券两步兑换流程图">
+  <desc>区分中文站开发者积分、云控制台算力积分（Credits）与 Token Factory 每日免费点数（pts）的来源、有效期及流转关系。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#182A41"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="470" rx="18" fill="#FFFFFF"/>
+
+  <text x="36" y="42" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="700" fill="#182A41">三类额度关系与算力时长兑换流转图</text>
+  <text x="1244" y="42" text-anchor="end" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#5A6D82">两边积分不自动划转，需通过「云算力券字符串」中转一次</text>
+
+  <!-- Track 1: GPU Compute Credits Pipeline -->
+  <rect x="28" y="64" width="1224" height="242" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.6" stroke-dasharray="7 6"/>
+  <text x="48" y="92" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="15" font-weight="700" fill="#182A41">链路一：GPU 容器算力时长（1 积分 = 1 小时单卡 W7900D）</text>
+
+  <!-- Node A: Portal Developer Points -->
+  <rect x="48" y="112" width="330" height="172" rx="14" fill="#EAF2FB" stroke="#316799" stroke-width="2.2"/>
+  <text x="64" y="142" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="15.5" font-weight="700" fill="#182A41">① 开发者积分（中文站）</text>
+  <rect x="278" y="122" width="84" height="24" rx="12" fill="#316799"/>
+  <text x="320" y="139" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">永不过期</text>
+  <text x="64" y="172" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#243B53">• 查看：developer.amd.com.cn 个人卡片</text>
+  <text x="64" y="196" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#243B53">• 新号注册：默认赠送 100 分</text>
+  <text x="64" y="220" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#243B53">• 续攒：AI 学院任务 / 补给站填 DP- 码</text>
+  <text x="64" y="248" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="600" fill="#1F5B8C">入口：点击「兑取算力 →」(/points/redeem)</text>
+
+  <!-- Arrow A->B -->
+  <path d="M378 198 H466" fill="none" stroke="#182A41" stroke-width="2.6" marker-end="url(#arrow)"/>
+  <text x="422" y="180" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#182A41">第 1 步兑换</text>
+  <text x="422" y="220" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#B83227">每日上限 20 分</text>
+
+  <!-- Node B: Voucher String -->
+  <rect x="470" y="112" width="310" height="172" rx="14" fill="#FFF3D4" stroke="#987022" stroke-width="2.2"/>
+  <text x="486" y="142" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="15.5" font-weight="700" fill="#182A41">② 云算力券（中转串）</text>
+  <rect x="682" y="122" width="84" height="24" rx="12" fill="#B83227"/>
+  <text x="724" y="139" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">30 天有效</text>
+  <text x="486" y="172" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#4A3810">• 在「兑换历史 → 查看云算力券」复制</text>
+  <text x="486" y="196" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#4A3810">• 粘贴整串字符（忽略 RDN- 示例格式）</text>
+  <text x="486" y="220" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#B83227">• 不记名、丢了不补；超 30 天自动作废</text>
+  <text x="486" y="248" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="600" fill="#7A520B">建议：换出后当场充入云控制台</text>
+
+  <!-- Arrow B->C -->
+  <path d="M780 198 H868" fill="none" stroke="#182A41" stroke-width="2.6" marker-end="url(#arrow)"/>
+  <text x="824" y="180" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#182A41">第 2 步充值</text>
+  <text x="824" y="220" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#42784D">粘贴即到账</text>
+
+  <!-- Node C: Cloud Credits -->
+  <rect x="872" y="112" width="360" height="172" rx="14" fill="#EAF4E8" stroke="#42784D" stroke-width="2.2"/>
+  <text x="888" y="142" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="15.5" font-weight="700" fill="#182A41">③ 云平台积分 Credits</text>
+  <rect x="1132" y="122" width="84" height="24" rx="12" fill="#42784D"/>
+  <text x="1174" y="139" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">90 天有效</text>
+  <text x="888" y="172" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#1E3F24">• 位置：控制台右上角 →「积分与用量」</text>
+  <text x="888" y="196" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#1E3F24">• 扣费：Ready 即扣第 1 小时，整点向上计费</text>
+  <text x="888" y="220" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#1E3F24">• 规格：1 GPU · 16 核 · 55GB = 1 分 / 小时</text>
+  <text x="888" y="248" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" font-weight="600" fill="#B83227">余额归零会自动删机，用完务必手动销毁！</text>
+
+  <!-- Track 2: Token Factory Free Daily Quota -->
+  <rect x="28" y="324" width="1224" height="122" rx="16" fill="#EEEAF7" stroke="#725692" stroke-width="2.2"/>
+  <text x="52" y="356" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="16.5" font-weight="700" fill="#182A41">链路二（独立免费池）：Token Factory 在线模型每日配额（pts）</text>
+  <rect x="640" y="336" width="168" height="26" rx="13" fill="#725692"/>
+  <text x="724" y="354" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">每日 00:00 自动刷新</text>
+
+  <text x="52" y="388" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13.5" fill="#2D2240">• <tspan font-weight="700">默认基础档（推荐）</tspan>：<tspan font-weight="700" fill="#42784D">完全免费，不扣云平台积分</tspan>；每个 API 密钥每天有免费基础额度，额度与速率随用户量调整。</text>
+  <text x="52" y="416" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13.5" fill="#2D2240">• <tspan font-weight="700">可选翻倍档</tspan>：打开「积分兑换」开关后，仅在当天首次发出 API 请求时扣 1 个云平台积分，当天额度翻至 2 倍、限速提至 30 RPM；不调用不扣分。</text>
+</svg>

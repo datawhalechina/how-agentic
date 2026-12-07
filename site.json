@@ -35,6 +35,14 @@
       "description": ""
     },
     {
+      "slug": "amd",
+      "title": "AMD 算力支持",
+      "file": "zh/guide/amd.md",
+      "source": "deployment/amd/README.md",
+      "group": "",
+      "description": "AMD Radeon Cloud 容器、公共模板与免费 Token Factory 模型使用指南"
+    },
+    {
       "slug": "chapter01",
       "title": "第 1 章 认识智能体",
       "file": "zh/part01/chapter01.md",
@@ -132,6 +140,13 @@
       "file": "en/guide/code.md",
       "group": "",
       "description": ""
+    },
+    {
+      "slug": "amd",
+      "title": "AMD Compute Support",
+      "file": "en/guide/amd.md",
+      "group": "",
+      "description": "AMD Radeon Cloud ROCm instances, public template, and free Token Factory API guide"
     },
     {
       "slug": "chapter01",

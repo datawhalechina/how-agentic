@@ -59,6 +59,8 @@ For experiments requiring GPUs or complex dependency stacks, you can use the com
 
 The public image URL will be added once verification on fresh instances completes. Check each chapter's hardware and dependency requirements before starting.
 
-### AMD Compute Support
+### AMD Compute Support (Radeon Cloud + Token Factory)
 
-See [AMD Compute Support (Coming Soon)](../../../deployment/amd/README.md).
+- **Illustrated Guide**: See [AMD Radeon Cloud Compute & Model Guide](amd.md)
+- **One-Click Template**: Launch from the [Radeon Cloud Gallery](https://developer.amd.com.cn/radeon/gallery?source=91kadjjnI) to open [`deployment/amd/quickstart.ipynb`](../../../deployment/amd/quickstart.ipynb)
+- **Chapter Support**: See the [Chapter & Experiment Coverage table](amd.md#chapter--experiment-coverage)

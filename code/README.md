@@ -59,6 +59,8 @@ how-agentic/
 
 公共镜像地址将在新实例完成验收后补充到上方入口。使用前请先核对对应章节的硬件与依赖要求。
 
-### AMD 算力支持
+### AMD 算力支持（Radeon Cloud + Token Factory）
 
-[资源获取说明（待补充）](../deployment/amd/README.md)。
+- **图文使用指南**：见[AMD Radeon Cloud 算力与模型使用指南](../deployment/amd/README.md)
+- **一键启动模板**：在 [Radeon Cloud 作品集（模板库）](https://developer.amd.com.cn/radeon/gallery?source=91kadjjnI) 启动本教程模板即可进入 [`deployment/amd/quickstart.ipynb`](../deployment/amd/quickstart.ipynb)
+- **章节支持情况**：见[章节与实验覆盖表](../deployment/amd/README.md#1-章节与实验覆盖)

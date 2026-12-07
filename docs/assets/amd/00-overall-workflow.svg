@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="440" viewBox="0 0 1280 440" role="img" aria-label="How-Agentic AMD Radeon Cloud 四步上手全流程">
+  <desc>从注册领取开发者积分、兑换云平台算力时长，到选择 Token Factory 免费 API 或一键启动 How-Agentic 公共模板容器，最后导出结果并销毁实例的四步闭环流程。</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#182A41"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#B83227"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="440" rx="18" fill="#FFFFFF"/>
+
+  <!-- Header Banner -->
+  <rect x="28" y="20" width="1224" height="54" rx="12" fill="#182A41"/>
+  <text x="52" y="54" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">How-Agentic × AMD Radeon Cloud 四步上手总览</text>
+  <text x="1228" y="53" text-anchor="end" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" fill="#B8CCE4">国内网络直连 · Radeon PRO W7900D (48GB) · 每日免费 Token Factory API</text>
+
+  <!-- Step 1 -->
+  <rect x="28" y="98" width="268" height="256" rx="16" fill="#EAF2FB" stroke="#316799" stroke-width="2.2"/>
+  <circle cx="62" cy="132" r="18" fill="#316799"/>
+  <text x="62" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="90" y="138" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#182A41">注册与领积分</text>
+
+  <rect x="46" y="160" width="232" height="58" rx="10" fill="#FFFFFF" stroke="#316799" stroke-width="1.5"/>
+  <text x="162" y="185" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="600" fill="#182A41">登录 AMD AI 开发者中文站</text>
+  <text x="162" y="206" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">手机/邮箱/微信/魔搭/CSDN/GitHub</text>
+
+  <path d="M162 218 V238" fill="none" stroke="#182A41" stroke-width="2" marker-end="url(#arr)"/>
+
+  <rect x="46" y="242" width="232" height="92" rx="10" fill="#FFFFFF" stroke="#316799" stroke-width="1.5"/>
+  <text x="162" y="268" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="700" fill="#1F5B8C">新号默认获赠 100 开发者积分</text>
+  <text x="162" y="291" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">＝ 100 小时单卡 GPU 算力</text>
+  <text x="162" y="313" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">活动 DP- 券码在「积分补给站」追加</text>
+
+  <path d="M296 226 H328" fill="none" stroke="#182A41" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <!-- Step 2 -->
+  <rect x="332" y="98" width="286" height="256" rx="16" fill="#FFF3D4" stroke="#987022" stroke-width="2.2"/>
+  <circle cx="366" cy="132" r="18" fill="#987022"/>
+  <text x="366" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="394" y="138" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#182A41">两步兑换算力时长</text>
+
+  <rect x="350" y="160" width="250" height="72" rx="10" fill="#FFFFFF" stroke="#987022" stroke-width="1.5"/>
+  <text x="475" y="184" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="600" fill="#182A41">① 中文站「兑取算力」生成卡券</text>
+  <text x="475" y="205" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#6E5015">1 分 = 1 小时 · 每日上限 20 分</text>
+  <text x="475" y="222" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#B83227">卡券字符串 30 天内未充值作废</text>
+
+  <path d="M475 232 V252" fill="none" stroke="#182A41" stroke-width="2" marker-end="url(#arr)"/>
+
+  <rect x="350" y="256" width="250" height="78" rx="10" fill="#FFFFFF" stroke="#987022" stroke-width="1.5"/>
+  <text x="475" y="281" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="600" fill="#182A41">② 云控制台「积分与用量」充值</text>
+  <text x="475" y="303" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">粘贴完整长字符串 → 秒级入账</text>
+  <text x="475" y="321" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">到账算力积分有效期 90 天</text>
+
+  <path d="M618 226 H650" fill="none" stroke="#182A41" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <!-- Step 3 -->
+  <rect x="654" y="98" width="318" height="256" rx="16" fill="#EAF4E8" stroke="#42784D" stroke-width="2.2"/>
+  <circle cx="688" cy="132" r="18" fill="#42784D"/>
+  <text x="688" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="716" y="138" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#182A41">按学习需求选通道</text>
+
+  <rect x="672" y="160" width="282" height="78" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.5"/>
+  <text x="813" y="184" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="700" fill="#2B5E35">通道 A：TOKEN FACTORY 在线 API</text>
+  <text x="813" y="205" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">免开 GPU 容器 · 不扣算力积分</text>
+  <text x="813" y="223" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">复制 rc- 密钥直跑第 1–7 / 10 章</text>
+
+  <rect x="672" y="250" width="282" height="84" rx="10" fill="#FFFFFF" stroke="#42784D" stroke-width="1.8"/>
+  <text x="813" y="274" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="700" fill="#2B5E35">通道 B：模板库一键启动（推荐）</text>
+  <text x="813" y="295" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">打开 How-Agentic 模板 → 点「启动」</text>
+  <text x="813" y="315" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">或首页勾选「自定义」挂持久化 /workspace</text>
+
+  <path d="M972 226 H1004" fill="none" stroke="#182A41" stroke-width="2.6" marker-end="url(#arr)"/>
+
+  <!-- Step 4 -->
+  <rect x="1008" y="98" width="244" height="256" rx="16" fill="#EEEAF7" stroke="#725692" stroke-width="2.2"/>
+  <circle cx="1042" cy="132" r="18" fill="#725692"/>
+  <text x="1042" y="138" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1070" y="138" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18" font-weight="700" fill="#182A41">运行实验与收尾</text>
+
+  <rect x="1026" y="160" width="208" height="82" rx="10" fill="#FFFFFF" stroke="#725692" stroke-width="1.5"/>
+  <text x="1130" y="184" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="600" fill="#182A41">运行 quickstart.ipynb</text>
+  <text x="1130" y="205" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">radeon_setup.py 一键配环境</text>
+  <text x="1130" y="224" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A607A">rc-tunnel 打开网页项目界面</text>
+
+  <path d="M1130 242 V260" fill="none" stroke="#182A41" stroke-width="2" marker-end="url(#arr)"/>
+
+  <rect x="1026" y="264" width="208" height="70" rx="10" fill="#FDEDEC" stroke="#B83227" stroke-width="1.8"/>
+  <text x="1130" y="290" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="14" font-weight="700" fill="#B83227">备份结果并「销毁实例」</text>
+  <text x="1130" y="313" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#7A231C">开机即按整点扣 1 分/小时</text>
+
+  <!-- Footer Tip Bar -->
+  <rect x="28" y="374" width="1224" height="46" rx="10" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1.4"/>
+  <text x="640" y="402" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" fill="#182A41">关键前置提醒：① 需要终端 SSH 连接时，必须在「启动实例之前」先到右上角「设置 → SSH 密钥」添加 .pub 公钥；② 同一账号同时仅运行 1 台实例。</text>
+</svg>

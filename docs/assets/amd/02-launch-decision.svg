@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="540" viewBox="0 0 1280 540" role="img" aria-label="Radeon Cloud 启动方式选择决策树与存储持久化边界图">
+  <desc>按学习目标选择 Token Factory 在线 API、作品集（模板库）一键启动、首页自定义持久化工作区或独占模型 API，并展示临时盘与 /workspace、/models 的持久化边界。</desc>
+  <defs>
+    <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#182A41"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="540" rx="18" fill="#FFFFFF"/>
+
+  <text x="36" y="40" font-family="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="20" font-weight="700" fill="#182A41">怎么选模板与环境？—— 启动决策树与存储边界</text>
+
+  <!-- Root Question -->
+  <rect x="430" y="58" width="420" height="52" rx="26" fill="#182A41"/>
+  <text x="640" y="90" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">本次学习《How-Agentic》准备跑哪类内容？</text>
+
+  <!-- Branches from Root -->
+  <path d="M640 110 V134 M185 134 H1095 M185 134 V158 M495 134 V158 M805 134 V158 M1095 134 V158" fill="none" stroke="#182A41" stroke-width="2.2"/>
+  <path d="M185 150 V160" fill="none" stroke="#182A41" stroke-width="2.2" marker-end="url(#arr2)"/>
+  <path d="M495 150 V160" fill="none" stroke="#182A41" stroke-width="2.2" marker-end="url(#arr2)"/>
+  <path d="M805 150 V160" fill="none" stroke="#182A41" stroke-width="2.2" marker-end="url(#arr2)"/>
+  <path d="M1095 150 V160" fill="none" stroke="#182A41" stroke-width="2.2" marker-end="url(#arr2)"/>
+
+  <!-- Card 1: Token Factory -->
+  <rect x="28" y="164" width="295" height="210" rx="14" fill="#EEEAF7" stroke="#725692" stroke-width="2.2"/>
+  <rect x="44" y="180" width="96" height="24" rx="12" fill="#725692"/>
+  <text x="92" y="197" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">0 积分 · 免开卡</text>
+  <text x="44" y="228" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="16" font-weight="700" fill="#182A41">本机跑代码，仅需大模型 API</text>
+  <text x="44" y="254" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#2D2240">• 适用：第 1–7 章、第 10 章本地沙盒</text>
+  <text x="44" y="278" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#2D2240">• 入口：顶部导航「TOKEN FACTORY」</text>
+  <text x="44" y="302" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#2D2240">• 复制 rc- 密钥填入本地 .env / Claude</text>
+  <rect x="44" y="320" width="263" height="38" rx="8" fill="#FFFFFF" stroke="#725692" stroke-width="1.4"/>
+  <text x="175" y="344" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#523770">推荐模型：Qwen4-35B-A3B / DeepSeek-V4-Flash</text>
+
+  <!-- Card 2: Public Template (Primary Recommended) -->
+  <rect x="341" y="164" width="308" height="210" rx="14" fill="#EAF4E8" stroke="#42784D" stroke-width="2.8"/>
+  <rect x="357" y="180" width="128" height="24" rx="12" fill="#42784D"/>
+  <text x="421" y="197" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">首选 · 模板直达</text>
+  <text x="357" y="228" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="16" font-weight="700" fill="#182A41">跟着教程做云端实验（单次闭环）</text>
+  <text x="357" y="254" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#1E3F24">• 入口：顶部「作品集（模板库）」</text>
+  <text x="357" y="278" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#1E3F24">• 搜索 How-Agentic / Datawhale 点「启动」</text>
+  <text x="357" y="302" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#1E3F24">• 自动克隆仓库并打开 quickstart.ipynb</text>
+  <rect x="357" y="320" width="276" height="38" rx="8" fill="#FFFFFF" stroke="#42784D" stroke-width="1.4"/>
+  <text x="495" y="344" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#B83227">注意：模板默认临时工作区，关机前下载结果</text>
+
+  <!-- Card 3: Custom Persistent + Mount -->
+  <rect x="667" y="164" width="290" height="210" rx="14" fill="#EAF2FB" stroke="#316799" stroke-width="2.2"/>
+  <rect x="683" y="180" width="124" height="24" rx="12" fill="#316799"/>
+  <text x="745" y="197" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">跨天训练 · 存权重</text>
+  <text x="683" y="228" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="16" font-weight="700" fill="#182A41">长时微调（实验 5-5 / 9-2）</text>
+  <text x="683" y="254" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#243B53">• 入口：首页右上角打开「自定义」开关</text>
+  <text x="683" y="278" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#243B53">• 镜像必选：<tspan font-weight="700">PyTorch · Latest (ROCm 10.1)</tspan></text>
+  <text x="683" y="302" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#243B53">• 存储改选：<tspan font-weight="700">持久化 /workspace</tspan> + 按需挂模型</text>
+  <rect x="683" y="320" width="258" height="38" rx="8" fill="#FFFFFF" stroke="#316799" stroke-width="1.4"/>
+  <text x="812" y="344" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#1F5B8C">权重与检查点跨实例保留，免重复下载</text>
+
+  <!-- Card 4: Exclusive Model API -->
+  <rect x="975" y="164" width="277" height="210" rx="14" fill="#FFF3D4" stroke="#987022" stroke-width="2.2"/>
+  <rect x="991" y="180" width="124" height="24" rx="12" fill="#987022"/>
+  <text x="1053" y="197" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">无限流 · 独占推理</text>
+  <text x="991" y="228" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="16" font-weight="700" fill="#182A41">自托管微调/RL权重 API</text>
+  <text x="991" y="254" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#4A3810">• 入口：首页部署类型切「模型 API」</text>
+  <text x="991" y="278" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#4A3810">• 点「自定义模型」，填写模型来源</text>
+  <text x="991" y="302" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="13" fill="#4A3810">• 填写 vllm serve 启动命令</text>
+  <rect x="991" y="320" width="245" height="38" rx="8" fill="#FFFFFF" stroke="#987022" stroke-width="1.4"/>
+  <text x="1113" y="344" text-anchor="middle" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#7A520B">独占推理端点，1 积分/小时</text>
+
+  <!-- Bottom Storage Layout Map -->
+  <rect x="28" y="394" width="1224" height="126" rx="14" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.8"/>
+  <text x="48" y="422" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="15" font-weight="700" fill="#182A41">容器内部四大目录生命周期对照（radeon_setup.py 已自动按此规划路径）</text>
+
+  <rect x="48" y="436" width="280" height="68" rx="10" fill="#FDEDEC" stroke="#B83227" stroke-width="1.5"/>
+  <text x="62" y="460" font-family="monospace" font-size="13" font-weight="700" fill="#B83227">/tmp (4 GiB tmpfs · 极小)</text>
+  <text x="62" y="484" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#5C1D18">切勿放模型或缓存！脚本已自动绕开</text>
+
+  <rect x="344" y="436" width="290" height="68" rx="10" fill="#FFF3D4" stroke="#987022" stroke-width="1.5"/>
+  <text x="358" y="460" font-family="monospace" font-size="13" font-weight="700" fill="#7A520B">/ 与 /opt (190 GiB · 删机重置)</text>
+  <text x="358" y="484" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#4A3810">存放各章隔离虚拟环境，不挤占个人盘</text>
+
+  <rect x="650" y="436" width="308" height="68" rx="10" fill="#EAF4E8" stroke="#42784D" stroke-width="1.8"/>
+  <text x="664" y="460" font-family="monospace" font-size="13" font-weight="700" fill="#2B5E35">/workspace (持久化 · 可跨实例保留)</text>
+  <text x="664" y="484" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#1E3F24">勾选持久化后，权重与训练检查点永久留存</text>
+
+  <rect x="974" y="436" width="258" height="68" rx="10" fill="#EAF2FB" stroke="#316799" stroke-width="1.5"/>
+  <text x="988" y="460" font-family="monospace" font-size="13" font-weight="700" fill="#1F5B8C">/models (只读公共挂载卷)</text>
+  <text x="988" y="484" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" fill="#243B53">命中 SHA-256 时自动零拷贝软链复用</text>
+</svg>

@@ -66,7 +66,7 @@
 本项目将正文与配套代码分离组织，各章均可按需单独配置环境并运行，完整说明见[配套代码](code/README.md)。
 
 - **本地运行**：进入对应章节目录，按 `README.md` 配置环境即可。若章节需要外部素材与数据，按 [`resources/下载与放置.md`](resources/下载与放置.md) 下载放置一次资源包，供多章共用。
-- **云端运行（推荐 GPU 章节）**：可直接使用 [AutoDL 公共镜像（待补充）](#)，已预置 CPU/API 环境、第 5、8、9 章 GPU 环境及共用资源包，使用步骤见[AutoDL 环境说明](deployment/autodl/README.md)。 AMD 算力资源获取方式见[AMD 算力支持（待补充）](deployment/amd/README.md)。
+- **云端运行（推荐 GPU 章节）**：可直接使用 [AutoDL 公共镜像（待补充）](#)，已预置 CPU/API 环境、第 5、8、9 章 GPU 环境及共用资源包，使用步骤见[AutoDL 环境说明](deployment/autodl/README.md)。AMD Radeon Cloud（W7900D 48GB 容器 + 每日免费 Token Factory 在线模型）注册、积分兑换与公共模板使用流程见[AMD 算力支持](deployment/amd/README.md)。
 
 ### PDF 版本下载
 
