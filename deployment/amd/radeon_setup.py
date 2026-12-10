@@ -16,6 +16,13 @@ ROCm 10.1+, PyTorch 2.14+rocm) without modifying any source file under ``code/``
   and Chapter 9 ``pyav`` video decoding work transparently.
 - Auto-detects read-only ``/models`` mounts (symlinking SHA-256-verified weights
   with zero disk copy) and falls back to ModelScope domestic downloads.
+- ``tunnel <port> --as-local`` starts a background local reverse proxy
+  (``radeon_tunnel_proxy.py``) that rewrites Host / Origin to the local address,
+  so Chapter 6 Film Studio and Chapter 7 Lantern Town work through rc-tunnel;
+  rerunning it while that tunnel is up only retargets the proxy (same public URL);
+  ``tunnel --stop`` stops both the tunnel and the proxy.
+- Rebuilds tiktoken's ``cl100k_base`` cache from a ModelScope copy of the same
+  vocabulary (the original download host is blocked), verified by SHA-256.
 """
 from __future__ import annotations
 
@@ -27,9 +34,12 @@ import json
 import os
 import platform
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -39,6 +49,20 @@ AUTODL = ROOT / "deployment/autodl"
 MOUNTED_MODELS = Path("/models")
 TOKEN_FACTORY_BASE_URL = "https://developer.amd.com.cn/radeon/api/v1"
 DEFAULT_TF_MODEL = "Qwen4-35B-A3B"
+# 第 1 章缺 TAVILY_API_KEY 会直接退出；实验台上 Tavily 被拦，run ch01 时补这个占位值。
+TAVILY_PLACEHOLDER = "placeholder"
+TUNNEL_PROXY_SCRIPT = HERE / "radeon_tunnel_proxy.py"
+# 第 3、4 章旅行助手和第 5 章 5-1、5-3、5-4 用 tiktoken 的 cl100k_base，tiktoken 从
+# openaipublic.blob.core.windows.net 下载编码文件，实验台的出网代理拦截这个域名（403）。
+# 这里用 ModelScope 上同一词表的 vocab.json 重建编码文件，按 tiktoken 自带的 SHA-256 核对后放进它的缓存目录。
+TIKTOKEN_CL100K_URL = "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken"
+TIKTOKEN_CL100K_SHA256 = "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7"
+TIKTOKEN_CL100K_VOCAB = "https://modelscope.cn/models/yanghaitao/tiktoken_cl100k_base/resolve/master/vocab.json"
+TIKTOKEN_CL100K_RANKS = 100256
+# 真正调用 cl100k_base 的环境（各自目录下有 tiktoken.get_encoding("cl100k_base")）；别的环境不去准备，
+# ModelScope 卡住时也不拖慢它们。
+TIKTOKEN_PROFILES = frozenset({"ch03", "ch04", "retrieval", "history", "relations", "summary"})
+TIKTOKEN_DOWNLOAD_TIMEOUT = 20
 sys.path.insert(0, str(HERE))
 import rocm_runtime_patch as _radeon_runtime_patch  # noqa: E402, F401
 
@@ -146,6 +170,7 @@ def runtime_env(venv_dir: Path | None = None) -> dict[str, str]:
         TORCHINDUCTOR_CACHE_DIR=str(cache_dir / "torchinductor"),
         PYTHONDONTWRITEBYTECODE="1",
         TOKENIZERS_PARALLELISM="false",
+        TIKTOKEN_CACHE_DIR=str(cache_dir / "tiktoken"),
         OMP_NUM_THREADS="4",
     )
     if venv_dir is not None:
@@ -489,13 +514,110 @@ def run_profile(profile: str, use_api: bool, command: list[str]) -> int:
         exec_cmd = command
 
     env = runtime_env(py.parent.parent)
+    if profile in TIKTOKEN_PROFILES:
+        try:
+            ensure_tiktoken_cache(Path(env["TIKTOKEN_CACHE_DIR"]))
+        except Exception as exc:
+            # 准备不了只影响用到 tiktoken 的那几步，不能让 run 本身失败（截断的响应、格式不对的 JSON 等都可能出现）；
+            # KeyboardInterrupt 不是 Exception，照样传出去。
+            print(
+                f"未能准备 tiktoken 的 cl100k_base 编码缓存（{type(exc).__name__}: {exc}）；"
+                "用到 tiktoken 的步骤会因出网代理拦截而失败。",
+                flush=True,
+            )
     if use_api:
         sys.path.insert(0, str(AUTODL))
         import api_config
 
         creds = api_config.child_environment(api_config.read_config(api_config.DEFAULT))
         env.update(creds)
+    if profile == "ch01" and _fill_tavily_placeholder(env, ROOT / spec["cwd"] / ".env"):
+        print(
+            f"未配置 TAVILY_API_KEY，已临时填入占位值 {TAVILY_PLACEHOLDER}：实验台的出网代理拦截 Tavily，"
+            "第 1 章的搜索会失败，回答只能依据本地资料，不会附上可靠的来源链接，其余流程照常。",
+            flush=True,
+        )
     return subprocess.call(exec_cmd, cwd=ROOT / spec["cwd"], env=env)
+
+
+def _dotenv_has_value(dotenv: Path, name: str) -> bool:
+    """粗略读一下 .env 里有没有给 name 填非空值（只认 NAME=值 / export NAME=值 这种写法）。"""
+    try:
+        lines = dotenv.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    for line in lines:
+        line = line.strip()
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        key, sep, value = line.partition("=")
+        if sep and key.strip() == name:
+            value = value.split(" #", 1)[0].strip().strip("'\"")
+            if value:
+                return True
+    return False
+
+
+def _fill_tavily_placeholder(env: dict[str, str], dotenv: Path) -> bool:
+    """第 1 章缺 TAVILY_API_KEY 会直接退出（code/chapter01/travel_assistant/main.py 的 load_config）。
+
+    实验台上 Tavily 被拦，学习者一般没有这把密钥，这里补一个占位值让程序能跑下去。
+    已经有值时不动；code/chapter01/.env 里填了也不动：main.py 用 load_dotenv 读 .env，
+    它不覆盖已有的环境变量，补了占位值反而会盖掉 .env 里的真密钥。返回是否补了占位值。
+    """
+    if env.get("TAVILY_API_KEY", "").strip() or _dotenv_has_value(dotenv, "TAVILY_API_KEY"):
+        return False
+    env["TAVILY_API_KEY"] = TAVILY_PLACEHOLDER
+    return True
+
+
+def _gpt2_byte_decoder() -> dict[str, int]:
+    """GPT-2 字节级 BPE 把每个字节映射成一个可打印字符，这里是它的反向表。"""
+    printable = [*range(ord("!"), ord("~") + 1), *range(ord("¡"), ord("¬") + 1), *range(ord("®"), ord("ÿ") + 1)]
+    chars = printable[:]
+    extra = 0
+    for byte in range(256):
+        if byte not in printable:
+            printable.append(byte)
+            chars.append(256 + extra)
+            extra += 1
+    return {chr(c): b for b, c in zip(printable, chars)}
+
+
+def tiktoken_bpe_from_vocab(vocab: dict[str, int], ranks: int = TIKTOKEN_CL100K_RANKS) -> bytes:
+    """把 Hugging Face 字节级 vocab.json 还原成 tiktoken 的编码文件：每行“base64(词元字节) 序号”，按序号排列，不含特殊词元。"""
+    import base64
+
+    # 下载回来的内容不一定是期望的格式（例如服务端返回 {"Code": ..., "Message": ...} 或数组），统一报 ValueError。
+    if not isinstance(vocab, dict):
+        raise ValueError(f"词表应为 JSON 对象，实际是 {type(vocab).__name__}")
+    if not all(isinstance(t, str) and isinstance(r, int) and not isinstance(r, bool) for t, r in vocab.items()):
+        raise ValueError("词表的每一项应为“词元字符串: 整数序号”")
+    byte_of = _gpt2_byte_decoder()
+    rows = sorted((rank, token) for token, rank in vocab.items() if rank < ranks)
+    try:
+        return b"".join(base64.b64encode(bytes(byte_of[ch] for ch in token)) + b" %d\n" % rank for rank, token in rows)
+    except KeyError as exc:
+        raise ValueError(f"词表里有不属于字节级 BPE 的字符：{exc}") from None
+
+
+def ensure_tiktoken_cache(cache_dir: Path, vocab_url: str = TIKTOKEN_CL100K_VOCAB,
+                          expected_sha256: str = TIKTOKEN_CL100K_SHA256) -> Path:
+    """确保 tiktoken 能从缓存读到 cl100k_base（缓存文件名是原下载地址的 SHA-1，与 tiktoken.load.read_file_cached 一致）。"""
+    import urllib.request
+
+    target = cache_dir / hashlib.sha1(TIKTOKEN_CL100K_URL.encode()).hexdigest()
+    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == expected_sha256:
+        return target
+    with urllib.request.urlopen(vocab_url, timeout=TIKTOKEN_DOWNLOAD_TIMEOUT) as response:
+        data = tiktoken_bpe_from_vocab(json.loads(response.read()))
+    if hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise ValueError(f"由 {vocab_url} 重建的编码文件与 tiktoken 记录的 SHA-256 不一致")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".part")
+    tmp.write_bytes(data)
+    os.replace(tmp, target)
+    return target
 
 
 def doctor() -> dict:
@@ -535,9 +657,211 @@ def doctor() -> dict:
     return report
 
 
-def setup_tunnel(port: int | None) -> int:
+def _tunnel_state_dir() -> Path:
+    return default_data_dir() / "tunnel"
+
+
+def _port_accepts(port: int) -> bool:
+    """127.0.0.1:<port> 上有没有程序在监听。"""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _port_is_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if os.name != "nt":
+            # 和代理（HTTPServer 默认开 SO_REUSEADDR）的绑定方式一致：刚停掉的代理留下的
+            # TIME_WAIT 连接不算占用，真有程序在监听时照样绑不上。Windows 上这个选项允许
+            # 抢占正在监听的端口，所以不开。
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def _default_proxy_port(app_port: int) -> int:
+    """默认用"应用端口 + 10000"（18770 -> 28770），好认；超出范围或被占用时让系统挑一个空闲端口。"""
+    candidate = app_port + 10000
+    if candidate < 65536 and _port_is_free(candidate):
+        return candidate
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _process_running(pid: int) -> bool:
+    """进程还在运行（不是僵尸）。按 /proc/<pid>/stat 的状态字段判断。
+
+    不能用 cmdline 变空来判断已退出：进程退出时内核先释放内存（cmdline 随之变空）、后关文件
+    描述符，那一刻监听端口还开着。变成僵尸（Z）时文件描述符一定已经关了。
+    """
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    # 格式是 "pid (进程名) 状态 ..."，进程名里可能有空格和括号，从最后一个 ')' 往后取。
+    fields = stat.rpartition(")")[2].split()
+    return bool(fields) and fields[0] not in ("Z", "X", "x")
+
+
+def _is_tunnel_proxy_process(pid: int) -> bool:
+    """确认这个 PID 是还在运行的、我们起的代理（按 /proc/<pid>/cmdline 认）。
+
+    状态文件可能留在持久化的 /workspace 里，实例重启后 PID 会被别的进程复用，不能只凭 PID
+    就去杀进程。没有 /proc（不是 Linux）时一律当作不是，宁可不杀。
+    """
+    try:
+        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    return TUNNEL_PROXY_SCRIPT.name.encode() in cmdline and _process_running(pid)
+
+
+def _wait_process_exit(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while _process_running(pid):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def _read_proxy_state() -> dict | None:
+    """读 --as-local 的状态文件：没有文件返回 None；读不了、不是 JSON 对象时返回空 dict。"""
+    state_file = _tunnel_state_dir() / "proxy.json"
+    if not state_file.is_file():
+        return None
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def stop_tunnel_proxy(quiet: bool = False) -> bool:
+    """停掉 --as-local 在后台起的代理；返回是否真的停了一个。"""
+    state_file = _tunnel_state_dir() / "proxy.json"
+    state = _read_proxy_state()
+    if state is None:
+        if not quiet:
+            print("没有在后台运行的本机代理。", flush=True)
+        return False
+    pid = state.get("pid")
+    stopped = False
+    if isinstance(pid, int) and _is_tunnel_proxy_process(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+            if not _wait_process_exit(pid, 3):
+                os.kill(pid, signal.SIGKILL)
+                _wait_process_exit(pid, 2)
+        except ProcessLookupError:
+            pass
+        stopped = True
+        print(
+            f"已停止本机代理（PID {pid}，127.0.0.1:{state.get('proxy_port')} -> 127.0.0.1:{state.get('app_port')}）。",
+            flush=True,
+        )
+    elif not quiet:
+        print("本机代理已经不在运行，清理状态文件。", flush=True)
+    state_file.unlink(missing_ok=True)
+    return stopped
+
+
+def _running_proxy_state() -> dict | None:
+    """状态文件里记的代理还在运行就返回状态；记的代理已经不在了，顺手清掉状态文件。"""
+    state = _read_proxy_state()
+    if state is None:
+        return None
+    pid = state.get("pid")
+    if isinstance(pid, int) and _is_tunnel_proxy_process(pid):
+        return state
+    (_tunnel_state_dir() / "proxy.json").unlink(missing_ok=True)
+    return None
+
+
+def start_tunnel_proxy(app_port: int, proxy_port: int | None = None) -> int:
+    """在后台起本机代理（脱离当前终端，关掉终端也照常运行），返回代理端口。
+
+    已有 --as-local 代理在运行时直接报错，不动它：旧隧道可能还指着这个代理，这里不知道隧道的状态。
+    要换掉旧代理（切换应用、隧道已经不在）由 setup_tunnel 按 rc-tunnel status 判断后先停掉再调用。
+    """
+    if not 0 < app_port < 65536:
+        raise ValueError(f"应用端口无效：{app_port}")
+    running = _running_proxy_state()
+    if running is not None:
+        raise RuntimeError(
+            f"已有 --as-local 代理在运行（127.0.0.1:{running.get('proxy_port')} -> "
+            f"127.0.0.1:{running.get('app_port')}，PID {running.get('pid')}）。"
+            "先执行 python3 deployment/amd/radeon_setup.py tunnel --stop 再开新的隧道。"
+        )
+    if proxy_port is None:
+        proxy_port = _default_proxy_port(app_port)
+    if not 0 < proxy_port < 65536 or proxy_port == app_port:
+        raise ValueError(f"代理端口无效：{proxy_port}（不能和应用端口相同）")
+    if not _port_is_free(proxy_port):
+        raise ValueError(f"本机端口 {proxy_port} 已被占用，请用 --proxy-port 换一个。")
+    if not _port_accepts(app_port):
+        print(f"提醒：127.0.0.1:{app_port} 上还没有程序在监听。代理照常启动，等应用起来后即可访问。", flush=True)
+
+    state_dir = _tunnel_state_dir()
+    state_dir.mkdir(parents=True, exist_ok=True)
+    state_file = state_dir / "proxy.json"
+    log_path = state_dir / "proxy.log"
+    with log_path.open("ab") as log:
+        proc = subprocess.Popen(
+            [sys.executable, str(TUNNEL_PROXY_SCRIPT), "--target-port", str(app_port), "--listen-port", str(proxy_port)],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+        )
+    try:
+        # 一起来就记下 PID：等它就绪的这几秒里被 Ctrl+C 打断，也不会留下 tunnel --stop 找不到的代理。
+        state_file.write_text(
+            json.dumps({"pid": proc.pid, "app_port": app_port, "proxy_port": proxy_port, "log": str(log_path)}),
+            encoding="utf-8",
+        )
+        deadline = time.monotonic() + 10
+        while not _port_accepts(proxy_port):
+            if proc.poll() is not None or time.monotonic() > deadline:
+                tail = log_path.read_text(encoding="utf-8", errors="replace")[-1000:]
+                raise RuntimeError(f"本机代理没能启动（日志 {log_path}）：\n{tail}")
+            time.sleep(0.1)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+        state_file.unlink(missing_ok=True)
+        raise
+    print(
+        f"本机代理已在后台运行：127.0.0.1:{proxy_port} -> 127.0.0.1:{app_port}"
+        f"（Host、Origin 改成本机地址后转发；PID {proc.pid}，日志 {log_path}）",
+        flush=True,
+    )
+    return proxy_port
+
+
+def setup_tunnel(port: int | None, as_local: bool = False, proxy_port: int | None = None, stop: bool = False) -> int:
     inherit_container_env()
     rc_bin = Path.home() / ".local/bin/rc-tunnel"
+    if stop:
+        stop_tunnel_proxy()
+        if not rc_bin.is_file():
+            print("未安装 rc-tunnel，没有需要停止的隧道。", flush=True)
+            return 0
+        return subprocess.call([str(rc_bin), "stop"])
+    if port is None and (as_local or proxy_port is not None):
+        raise ValueError("--as-local 需要同时写应用端口，例如：tunnel 18770 --as-local")
+    if proxy_port is not None and not as_local:
+        raise ValueError("--proxy-port 只和 --as-local 一起用。")
     installer = Path("/run/secrets/frp-self-service/install")
     if not rc_bin.is_file():
         if not installer.is_file():
@@ -552,7 +876,135 @@ def setup_tunnel(port: int | None) -> int:
     print(f"rc-tunnel 已就绪：{rc_bin}", flush=True)
     if port is None:
         return subprocess.call([str(rc_bin), "--help"])
-    return subprocess.call([str(rc_bin), "expose", "--port", str(port)])
+    if not as_local:
+        code = subprocess.call([str(rc_bin), "expose", "--port", str(port)])
+        if code != 0:
+            _print_expose_failure_hint()
+        return code
+
+    if not 0 < port < 65536:
+        raise ValueError(f"应用端口无效：{port}")
+    # 已有隧道时先判断，不能先动代理：rc-tunnel 会拒绝第二个隧道，先停旧代理会让正在用的隧道失效。
+    status = _rc_tunnel_status(rc_bin)
+    if status["running"]:
+        current = _read_proxy_state() or {}
+        current_port = current.get("proxy_port")
+        if isinstance(current_port, int) and status["local_port"] == current_port and proxy_port in (None, current_port):
+            # 隧道指向的就是上一次的本机代理：只把代理换到新的应用端口，公网地址不变，也不进入域名隔离期。
+            _retarget_tunnel_proxy(port, current)
+            print(f"隧道 {status['url']} 已切到 127.0.0.1:{port}，公网地址不变。", flush=True)
+            _print_tunnel_warning()
+            return 0
+        print(
+            f"已有隧道在运行（{status['url']} -> 127.0.0.1:{status['local_port']}），没有改动。"
+            "先执行 python3 deployment/amd/radeon_setup.py tunnel --stop 再重试。",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 1
+    if status["running"] is False:
+        # rc-tunnel 明确说没有隧道：上一次 --as-local 留下的代理已经没用了，先收掉再起新的。
+        # 判断不了隧道状态（running 为 None）时不动它，start_tunnel_proxy 发现代理还在会报错、提示先 tunnel --stop。
+        stop_tunnel_proxy(quiet=True)
+    expose_port = start_tunnel_proxy(port, proxy_port)
+    # 提醒放在 expose 之前：rc-tunnel 万一占着前台不返回，用隧道期间也看得到。
+    _print_tunnel_warning()
+    try:
+        code = subprocess.call([str(rc_bin), "expose", "--port", str(expose_port)])
+    except KeyboardInterrupt:
+        stop_tunnel_proxy(quiet=True)
+        raise
+    if code != 0:
+        stop_tunnel_proxy(quiet=True)
+        print("已停掉刚启动的本机代理。", file=sys.stderr, flush=True)
+        _print_expose_failure_hint()
+    return code
+
+
+def _retarget_tunnel_proxy(app_port: int, current: dict) -> int:
+    """把隧道正在用的本机代理换到新的应用端口：停掉旧代理，在同一个代理端口上起新代理。
+
+    start_tunnel_proxy 自己会收回没起来的新代理、清掉状态文件，不会留下孤儿进程。新代理没起来时
+    （Ctrl+C 除外）再在同一端口把原来的目标起回来，免得隧道指向一个没人监听的端口。
+    """
+    proxy_port = current["proxy_port"]
+    old_app = current.get("app_port")
+    stop_tunnel_proxy(quiet=True)
+    try:
+        return start_tunnel_proxy(app_port, proxy_port)
+    except KeyboardInterrupt:
+        print("已取消切换，本机代理已停掉；重新执行这条命令，或先 tunnel --stop 再重开。", file=sys.stderr, flush=True)
+        raise
+    except Exception:
+        restored = False
+        if isinstance(old_app, int) and old_app != app_port:
+            try:
+                start_tunnel_proxy(old_app, proxy_port)
+                restored = True
+                print(f"没能把代理切到 127.0.0.1:{app_port}，已恢复到原来的 127.0.0.1:{old_app}。", file=sys.stderr, flush=True)
+            except Exception:
+                pass
+        if not restored:
+            # 包括状态文件里没记原来的应用端口、原来就是同一个端口而没法恢复的情况。
+            print(
+                "本机代理没能起来，隧道暂时打不开；先执行 "
+                "python3 deployment/amd/radeon_setup.py tunnel --stop 再重开。",
+                file=sys.stderr,
+                flush=True,
+            )
+        raise
+
+
+def _print_tunnel_warning() -> None:
+    print(
+        "注意：经本机代理访问时，应用的本机来源检查不再起作用，拿到隧道地址的人都能像在本机一样操作这个应用"
+        "（小镇、片场没有访问口令）。隧道地址不要外传；用完执行 "
+        "python3 deployment/amd/radeon_setup.py tunnel --stop（同时停掉隧道和代理）。",
+        flush=True,
+    )
+
+
+def _rc_tunnel_status(rc_bin: Path) -> dict:
+    """解析 rc-tunnel status 的 URL、Local port、FRPC running 三项。
+
+    实验台上实测（rc-tunnel 0.3.0）：有隧道时输出 URL、Status、Local port、FRPC running、FRPC PID 几行；
+    没有隧道时输出 ``rc-tunnel: no active tunnel``、退出码 1。running 为 True / False 是认得出的结果；
+    认不出的输出（命令失败、格式变了）时为 None，调用方按"判断不了"处理，不去动现有的代理。
+    stdout、stderr 合在一起看：那句"没有隧道"可能打在 stderr 上。
+    """
+    try:
+        res = subprocess.run([str(rc_bin), "status"], capture_output=True, text=True, timeout=30)
+        out = (getattr(res, "stdout", "") or "") + "\n" + (getattr(res, "stderr", "") or "")
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    info = {}
+    for line in out.splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            info[key.strip().lower()] = value.strip()
+    flag = info.get("frpc running", "").lower()
+    if flag == "true":
+        running = True
+    elif flag == "false" or "no active tunnel" in out.lower():
+        running = False
+    else:
+        running = None
+    local = info.get("local port", "")
+    return {
+        "running": running,
+        "local_port": int(local) if local.isdigit() else None,
+        "url": info.get("url", ""),
+    }
+
+
+def _print_expose_failure_hint() -> None:
+    # 不要只照 rc-tunnel 的提示执行 rc-tunnel stop：--as-local 开过隧道时，那样会把本机代理留在后台。
+    print(
+        "rc-tunnel 没能开启隧道。如果提示已有隧道在运行，先执行 "
+        "python3 deployment/amd/radeon_setup.py tunnel --stop 再重试（会同时停掉 --as-local 留在后台的本机代理）。",
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def _install_rc_tunnel_via_python(rc_bin: Path) -> None:
@@ -698,6 +1150,15 @@ def main() -> int:
 
     tun = sub.add_parser("tunnel", help="安装并启动 rc-tunnel 暴露本地 Web 项目端口（如 18770）")
     tun.add_argument("port", nargs="?", type=int, help="本地回环端口号，不填则显示 rc-tunnel 帮助")
+    tun.add_argument(
+        "--as-local",
+        action="store_true",
+        help="先在后台起本机反向代理，把请求的 Host、Origin 改成 127.0.0.1:<端口> 再转给应用，"
+        "隧道暴露代理端口（第 6 章片场、第 7 章小镇需要；拿到隧道地址的人都能操作应用，别外传）。"
+        "这种隧道开着时再执行只把代理换到新应用，公网地址不变",
+    )
+    tun.add_argument("--proxy-port", type=int, help="--as-local 时代理监听的本机端口（默认：应用端口 + 10000）")
+    tun.add_argument("--stop", action="store_true", help="停止 rc-tunnel 隧道和 --as-local 起的本机代理（用完，或在 Feya 与片场、小镇之间切换前执行）")
 
     args = parser.parse_args()
     if args.action == "doctor":
@@ -720,7 +1181,7 @@ def main() -> int:
     elif args.action == "run":
         return run_profile(args.profile, args.api, args.command)
     elif args.action == "tunnel":
-        return setup_tunnel(args.port)
+        return setup_tunnel(args.port, as_local=args.as_local, proxy_port=args.proxy_port, stop=args.stop)
     return 0
 
 
@@ -730,3 +1191,6 @@ if __name__ == "__main__":
     except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"执行未完成：{exc}", file=sys.stderr)
         raise SystemExit(1)
+    except KeyboardInterrupt:
+        print("\n已取消。", file=sys.stderr)
+        raise SystemExit(130)
