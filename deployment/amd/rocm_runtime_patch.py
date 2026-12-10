@@ -8,6 +8,15 @@ so tutorial code under code/ runs unmodified:
    (sent by Chapter 3, 5, and 7 clients) into Token Factory's supported
    ``{"chat_template_kwargs": {"enable_thinking": false}}`` format, avoiding
    HTTP 400 ``unsupported_parameter`` errors.
+   另外三件事（同样只改发往 /radeon/api/v1 的请求）：
+   - 去掉 assistant 消息里值为 null 的 ``reasoning_content`` / ``reasoning``：
+     Token Factory 的回复带 ``"reasoning_content": null``，工具循环把回复原样放回
+     messages 再发，会被它自己的校验拒绝（HTTP 400 ZodError）。
+   - 发往 /chat/completions 且没有显式思考开关的请求，默认加
+     ``chat_template_kwargs.enable_thinking = false``：默认模型 Qwen4-35B-A3B
+     开着思考，第 1 章写最终答案会超过 45 秒的读超时。设环境变量
+     ``HOW_AGENTIC_TF_KEEP_THINKING=1`` 可以关掉这个默认。
+   - 除 ``urlopen`` 外也覆盖 ``build_opener(...).open(...)``（第 1～4 章用它）。
 2. Chapter 9 video decoding on ROCm + Python 3.12:
    When native ``torchcodec`` shared libraries are unavailable for the ROCm
    PyTorch build, provides a ``torchcodec.decoders.VideoDecoder`` shim backed by
@@ -18,35 +27,89 @@ from __future__ import annotations
 import importlib.abc
 import importlib.machinery
 import json
+import os
 import sys
 import types
+import urllib.parse
 import urllib.request
 
 _RADEON_API_MARKER = "/radeon/api/v1"
+# 设为 1 / true / yes / on 时，不再给 Token Factory 的 chat 请求默认关掉思考。
+_KEEP_THINKING_ENV = "HOW_AGENTIC_TF_KEEP_THINKING"
+_NULLABLE_REASONING_FIELDS = ("reasoning_content", "reasoning")
 
 
 def _is_radeon_api(url: object) -> bool:
     return _RADEON_API_MARKER in str(url)
 
 
-def _rewrite_chat_dict(payload: dict) -> tuple[dict, bool]:
+def _is_chat_completions(url: object) -> bool:
+    # 默认关思考只针对 OpenAI 协议的 chat 接口：同一前缀下还有 /radeon/api/v1/messages
+    # （Anthropic 协议）、embeddings 等，给它们加 chat_template_kwargs 可能被拒收。
+    try:
+        path = urllib.parse.urlsplit(str(url)).path
+    except ValueError:
+        return False
+    return path.rstrip("/").endswith("/chat/completions")
+
+
+def _keep_model_thinking() -> bool:
+    return os.environ.get(_KEEP_THINKING_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _thinking_switch(value: object) -> bool | None:
+    """把调用方写的 ``thinking`` 换成 enable_thinking 的取值；None 表示"等于没写"。"""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, dict) and str(value.get("type", "")).lower() == "disabled":
+        return False
+    # enabled 以及其他写法（如带 budget_tokens）都表示想要思考。这里一定要落成显式的
+    # enable_thinking=true：否则 thinking 字段被去掉后，同一份请求再改写一遍时会被当成
+    # "没写开关"而加上默认关思考，改写就不幂等了。
+    return True
+
+
+def _rewrite_chat_dict(payload: dict, url: object = "") -> tuple[dict, bool]:
+    """改写发往 Token Factory 的 JSON 请求；返回 (新请求, 是否有改动)。
+
+    改写是幂等的：对改写过的结果再改写一次不会有任何变化（urllib、httpx 各只改写一次，
+    但调用方可能拿同一个 Request 重试）。``url`` 用来判断是不是 /chat/completions。
+    """
     changed = False
     out = dict(payload)
     if "thinking" in out:
-        thinking = out.pop("thinking")
+        switch = _thinking_switch(out.pop("thinking"))
         changed = True
-        if isinstance(thinking, dict) and thinking.get("type") == "disabled":
+        if switch is not None:
             kwargs = dict(out.get("chat_template_kwargs") or {})
-            kwargs.setdefault("enable_thinking", False)
+            kwargs.setdefault("enable_thinking", switch)
             out["chat_template_kwargs"] = kwargs
+    if _is_chat_completions(url) and not _keep_model_thinking():
+        kwargs = out.get("chat_template_kwargs")
+        if kwargs is None or (isinstance(kwargs, dict) and "enable_thinking" not in kwargs):
+            out["chat_template_kwargs"] = {**(kwargs or {}), "enable_thinking": False}
+            changed = True
     messages = out.get("messages")
     if isinstance(messages, list):
         new_msgs = []
         msg_changed = False
         for msg in messages:
-            if isinstance(msg, dict) and msg.get("role") == "developer":
-                msg = {**msg, "role": "system"}
-                msg_changed = True
+            if isinstance(msg, dict):
+                fixed = msg
+                if msg.get("role") == "developer":
+                    fixed = {**fixed, "role": "system"}
+                if msg.get("role") == "assistant" and any(
+                    field in msg and msg[field] is None for field in _NULLABLE_REASONING_FIELDS
+                ):
+                    # 只去掉 null；有内容的推理文本照原样带回，交给服务端决定怎么用。
+                    fixed = {
+                        k: v for k, v in fixed.items() if not (k in _NULLABLE_REASONING_FIELDS and v is None)
+                    }
+                if fixed is not msg:
+                    msg_changed = True
+                msg = fixed
             new_msgs.append(msg)
         if msg_changed:
             out["messages"] = new_msgs
@@ -54,15 +117,15 @@ def _rewrite_chat_dict(payload: dict) -> tuple[dict, bool]:
     return out, changed
 
 
-def _rewrite_raw_body(raw: bytes | str) -> bytes | str:
-    text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+def _rewrite_raw_body(raw: bytes | str, url: object = "") -> bytes | str:
     try:
+        text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
         parsed = json.loads(text)
     except Exception:
         return raw
     if not isinstance(parsed, dict):
         return raw
-    updated, changed = _rewrite_chat_dict(parsed)
+    updated, changed = _rewrite_chat_dict(parsed, url)
     if not changed:
         return raw
     encoded = json.dumps(updated, ensure_ascii=False)
@@ -104,28 +167,30 @@ def _patch_urllib() -> None:
 
         cluster_aware_ph_init._radeon_patched = True  # type: ignore[attr-defined]
         urllib.request.ProxyHandler.__init__ = cluster_aware_ph_init  # type: ignore[method-assign]
-    orig_urlopen = urllib.request.urlopen
-    if getattr(orig_urlopen, "_radeon_patched", False):
+    # 改写点放在 OpenerDirector.open：urlopen() 内部也是 build_opener().open()，第 1～4 章
+    # 的 build_opener(NoRedirect).open(request) 也走这里，这样每个请求只经过一次改写。
+    # 以前包的是 urlopen，拦不到 build_opener 这条路。
+    orig_open = urllib.request.OpenerDirector.open
+    if getattr(orig_open, "_radeon_patched", False):
         return
 
-    def wrapped_urlopen(url, data=None, *args, **kwargs):
-        if isinstance(url, urllib.request.Request) and _is_radeon_api(url.full_url):
-            body = data if data is not None else url.data
+    def wrapped_open(self, fullurl, data=None, *args, **kwargs):
+        is_request = isinstance(fullurl, urllib.request.Request)
+        target = fullurl.full_url if is_request else fullurl
+        if _is_radeon_api(target):
+            body = data if data is not None else (fullurl.data if is_request else None)
             if isinstance(body, (bytes, str)):
-                rewritten = _rewrite_raw_body(body)
+                rewritten = _rewrite_raw_body(body, target)
                 if rewritten is not body:
                     if data is not None:
                         data = rewritten
                     else:
-                        url.data = rewritten
-                        if url.has_header("Content-length"):
-                            url.remove_header("Content-length")
-                        if url.has_header("Content-Length"):
-                            url.remove_header("Content-Length")
-        return orig_urlopen(url, data, *args, **kwargs)
+                        # Request.data 的 setter 会顺带删掉按旧正文算的 Content-length。
+                        fullurl.data = rewritten
+        return orig_open(self, fullurl, data, *args, **kwargs)
 
-    wrapped_urlopen._radeon_patched = True  # type: ignore[attr-defined]
-    urllib.request.urlopen = wrapped_urlopen
+    wrapped_open._radeon_patched = True  # type: ignore[attr-defined]
+    urllib.request.OpenerDirector.open = wrapped_open  # type: ignore[method-assign]
 
 
 def _patch_httpx(module: types.ModuleType) -> None:
@@ -140,11 +205,11 @@ def _patch_httpx(module: types.ModuleType) -> None:
                 target = str(self.base_url.join(url)) if getattr(self, "base_url", None) else str(url)
                 if method.upper() == "POST" and _is_radeon_api(target):
                     if isinstance(kwargs.get("json"), dict):
-                        rewritten, changed = _rewrite_chat_dict(kwargs["json"])
+                        rewritten, changed = _rewrite_chat_dict(kwargs["json"], target)
                         if changed:
                             kwargs["json"] = rewritten
                     elif isinstance(kwargs.get("content"), (bytes, str)):
-                        kwargs["content"] = _rewrite_raw_body(kwargs["content"])
+                        kwargs["content"] = _rewrite_raw_body(kwargs["content"], target)
                 return _orig(self, method, url, *args, **kwargs)
 
             sync_request._radeon_patched = True  # type: ignore[attr-defined]
@@ -154,11 +219,11 @@ def _patch_httpx(module: types.ModuleType) -> None:
                 target = str(self.base_url.join(url)) if getattr(self, "base_url", None) else str(url)
                 if method.upper() == "POST" and _is_radeon_api(target):
                     if isinstance(kwargs.get("json"), dict):
-                        rewritten, changed = _rewrite_chat_dict(kwargs["json"])
+                        rewritten, changed = _rewrite_chat_dict(kwargs["json"], target)
                         if changed:
                             kwargs["json"] = rewritten
                     elif isinstance(kwargs.get("content"), (bytes, str)):
-                        kwargs["content"] = _rewrite_raw_body(kwargs["content"])
+                        kwargs["content"] = _rewrite_raw_body(kwargs["content"], target)
                 return await _orig(self, method, url, *args, **kwargs)
 
             async_request._radeon_patched = True  # type: ignore[attr-defined]
