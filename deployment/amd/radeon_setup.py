@@ -508,7 +508,7 @@ def run_profile(profile: str, use_api: bool, command: list[str]) -> int:
     if profile == "ch01" and _fill_tavily_placeholder(env, ROOT / spec["cwd"] / ".env"):
         print(
             f"未配置 TAVILY_API_KEY，已临时填入占位值 {TAVILY_PLACEHOLDER}：实验台的出网代理拦截 Tavily，"
-            "第 1 章的搜索会失败，回答里不会有来源链接，其余流程照常。",
+            "第 1 章的搜索会失败，回答只能依据本地资料，不会附上可靠的来源链接，其余流程照常。",
             flush=True,
         )
     return subprocess.call(exec_cmd, cwd=ROOT / spec["cwd"], env=env)
