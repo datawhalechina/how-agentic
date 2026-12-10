@@ -12,8 +12,12 @@
 - radeon_tunnel_proxy：Host / Origin / Referer 改写、POST 正文原样转发、流式响应不被攒住、
   Range / 206 透传、Location 改成相对地址、负数分块长度和 1xx 中间响应的处理；
   有第 7 章小镇代码时，用真实小镇验证不再 403。
-- radeon_setup：第 1 章缺 Tavily 密钥时补占位值；后台代理的启动、停止、已有代理时拒绝再开、
-  setup_tunnel 的 expose 失败和 Ctrl+C 分支（仅 Linux，rc-tunnel 用假脚本）。
+- radeon_setup：第 1 章缺 Tavily 密钥时补占位值；后台代理的启动和停止；setup_tunnel 按 rc-tunnel status
+  切换代理目标、隧道是别的端口时不动、判断不了状态时不收旧代理，以及 expose 失败和 Ctrl+C 分支
+  （真实代理的用例只在 Linux 上跑，rc-tunnel 用假脚本）；由 vocab.json 重建 tiktoken 的 cl100k_base 缓存
+  并按 SHA-256 核对。
+- rocm_runtime_patch：实验台里 raw.githubusercontent.com 改从同一提交的源码包取文件。
+- 所有用例都不连外网：下载用本机起的假服务器代替。
 """
 from __future__ import annotations
 
@@ -968,15 +972,29 @@ LINUX_ONLY = unittest.skipUnless(
     Path("/proc/self/cmdline").is_file() and shutil.which("sh"), "后台代理的启停按 /proc 确认进程，只在 Linux 上测"
 )
 
-# 假 rc-tunnel：把每次调用记进 calls.log；expose 在已有隧道时照真 rc-tunnel 的样子报错退出，
-# 否则记下端口、马上返回（真的 rc-tunnel 会自己转后台）；stop 清掉记录。
+# 假 rc-tunnel：把每次调用记进 calls.log。
+# - expose：已有隧道时照真 rc-tunnel 的样子报错退出，否则记下端口、马上返回（真的 rc-tunnel 会自己转后台）；
+#   目录里有 fail-expose 文件时直接失败。
+# - status：照实验台上 rc-tunnel status 的格式输出（原作者实测的格式）；目录里有 no-status 文件时什么都不输出。
+# - stop：清掉记录。
 FAKE_RC_TUNNEL = """#!/bin/sh
 dir=$(dirname "$0")
 echo "$*" >> "$dir/calls.log"
 case "$1" in
   expose)
+    if [ -f "$dir/fail-expose" ]; then echo "expose failed"; exit 1; fi
     if [ -f "$dir/running" ]; then echo "a tunnel process is already running; run rc-tunnel stop first"; exit 1; fi
     echo "$3" > "$dir/running"; echo "Public URL: https://rc-fake.radeon.example";;
+  status)
+    if [ -f "$dir/no-status" ]; then exit 1; fi
+    if [ -f "$dir/running" ]; then
+      echo "URL:          https://rc-fake.radeon.example"
+      echo "Status:       active"
+      echo "Local port:   $(cat "$dir/running")"
+      echo "FRPC running: true"
+    else
+      echo "FRPC running: false"
+    fi;;
   stop) rm -f "$dir/running";;
 esac
 exit 0
@@ -1079,10 +1097,23 @@ class SetupTunnelTest(_ProxyStateCase):
         log = self.bin_dir / "calls.log"
         return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
+    def _actions(self) -> list[str]:
+        """除去 status 查询以外的调用（expose、stop）。"""
+        return [c for c in self._calls() if c != "status"]
+
+    def _host_via(self, port: int) -> str:
+        """经代理请求 /whoami，返回应用收到的 Host，用来看代理现在转给哪个应用。"""
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET", "/whoami", headers={"Host": PUBLIC_HOST})
+            return json.loads(conn.getresponse().read())["host"]
+        finally:
+            conn.close()
+
     def test_as_local开隧道暴露代理端口_stop同时停掉(self):
         proxy_port = _free_port()
         self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 0)
-        self.assertEqual(self._calls(), [f"expose --port {proxy_port}"])
+        self.assertEqual(self._calls(), ["status", f"expose --port {proxy_port}"])
         self.assertEqual(self._get_via(proxy_port), 200)
 
         self.assertEqual(radeon_setup.setup_tunnel(None, stop=True), 0)
@@ -1090,14 +1121,68 @@ class SetupTunnelTest(_ProxyStateCase):
         self.assertFalse(self.state_file.exists())
         self.assertFalse(radeon_setup._port_accepts(proxy_port))
 
-    def test_已有as_local隧道时再开直接报错_不动现有隧道和代理(self):
+    def test_as_local隧道开着时再开只换代理目标_公网地址不变(self):
+        app2 = start_server(_FakeAppHandler, first_sent=threading.Event(), release=threading.Event())
+        self.addCleanup(app2.close)
+        proxy_port = _free_port()
+        self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 0)
+        first_pid = self._state()["pid"]
+
+        self.assertEqual(radeon_setup.setup_tunnel(app2.port, as_local=True), 0)
+        state = self._state()
+        self.assertEqual((state["proxy_port"], state["app_port"]), (proxy_port, app2.port))
+        self.assertFalse(radeon_setup._is_tunnel_proxy_process(first_pid))
+        self.assertTrue(radeon_setup._is_tunnel_proxy_process(state["pid"]))
+        self.assertEqual(self._host_via(proxy_port), f"127.0.0.1:{app2.port}")
+
+        # 切回去：还是同一个代理端口、同一个隧道
+        self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True), 0)
+        self.assertEqual(self._host_via(proxy_port), f"127.0.0.1:{self.app.port}")
+        self.assertEqual(self._actions(), [f"expose --port {proxy_port}"])
+        self.assertEqual((self.bin_dir / "running").read_text().strip(), str(proxy_port))
+
+    def test_隧道是别的端口时什么都不动(self):
+        (self.bin_dir / "running").write_text("8765", encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=_free_port()), 1)
+        self.assertIn("tunnel --stop", err.getvalue())
+        self.assertEqual(self._actions(), [])
+        self.assertFalse(self.state_file.exists())
+        self.assertEqual((self.bin_dir / "running").read_text().strip(), "8765")
+
+    def test_as_local隧道开着时开Feya的隧道_rc_tunnel拒绝且不动代理(self):
         proxy_port = _free_port()
         radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port)
+        pid = self._state()["pid"]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(radeon_setup.setup_tunnel(8765), 1)
+        self.assertIn("tunnel --stop", err.getvalue())
+        self.assertTrue(radeon_setup._is_tunnel_proxy_process(pid))
+        self.assertEqual(self._get_via(proxy_port), 200)
+
+    def test_隧道已经不在时换掉留下的代理(self):
+        proxy_port = _free_port()
+        radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port)
+        old_pid = self._state()["pid"]
+        (self.bin_dir / "running").unlink()  # 例如手动执行了 rc-tunnel stop，代理还留在后台
+        self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 0)
+        self.assertNotEqual(self._state()["pid"], old_pid)
+        self.assertFalse(radeon_setup._is_tunnel_proxy_process(old_pid))
+        self.assertEqual(self._actions(), [f"expose --port {proxy_port}"] * 2)
+        self.assertEqual(self._get_via(proxy_port), 200)
+
+    def test_判断不了隧道状态时不动现有代理(self):
+        proxy_port = _free_port()
+        radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port)
+        pid = self._state()["pid"]
+        (self.bin_dir / "no-status").write_text("", encoding="utf-8")
         with self.assertRaises(RuntimeError) as ctx:
             radeon_setup.setup_tunnel(self.app.port, as_local=True)
         self.assertIn("tunnel --stop", str(ctx.exception))
-        self.assertEqual(self._calls(), [f"expose --port {proxy_port}"])
-        self.assertEqual((self.bin_dir / "running").read_text().strip(), str(proxy_port))
+        self.assertTrue(radeon_setup._is_tunnel_proxy_process(pid))
+        self.assertEqual(self._actions(), [f"expose --port {proxy_port}"])
         self.assertEqual(self._get_via(proxy_port), 200)
 
     def test_安全提醒在expose之前打印(self):
@@ -1117,14 +1202,15 @@ class SetupTunnelTest(_ProxyStateCase):
         self.assertIn("拿到隧道地址的人", seen_at_expose[0])
 
     def test_expose失败时收回刚起的代理(self):
-        # 隧道已经被别的端口占着（例如手动开的 rc-tunnel），expose 报 already running
-        (self.bin_dir / "running").write_text("8765", encoding="utf-8")
+        (self.bin_dir / "fail-expose").write_text("", encoding="utf-8")
         proxy_port = _free_port()
-        self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 1)
-        self.assertEqual(self._calls(), [f"expose --port {proxy_port}"])
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 1)
+        self.assertIn("tunnel --stop", err.getvalue())
+        self.assertEqual(self._actions(), [f"expose --port {proxy_port}"])
         self.assertFalse(self.state_file.exists())
         self.assertFalse(radeon_setup._port_accepts(proxy_port))
-        self.assertEqual((self.bin_dir / "running").read_text().strip(), "8765")
 
     def test_expose时按CtrlC收回刚起的代理(self):
         proxy_port = _free_port()
@@ -1157,6 +1243,237 @@ class SetupTunnelTest(_ProxyStateCase):
                 radeon_setup.start_tunnel_proxy(self.app.port, proxy_port)
         self.assertFalse(self.state_file.exists())
         self.assertFalse(real_accepts(proxy_port))
+
+
+class TunnelSwitchTest(unittest.TestCase):
+    """已有隧道时：指向上一次的本机代理就只换代理目标（公网地址不变），否则不动任何东西。"""
+
+    STATUS = "URL:          https://rc-abc.radeon.example\nStatus:       active\nLocal port:   28770\nFRPC running: true\n"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        rc_bin = Path(tmp.name) / ".local/bin/rc-tunnel"
+        rc_bin.parent.mkdir(parents=True)
+        rc_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+        for ctx in (
+            mock.patch.object(radeon_setup.Path, "home", lambda: Path(tmp.name)),
+            mock.patch.object(radeon_setup, "inherit_container_env", lambda: {}),
+        ):
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        self.started = []
+        self.stopped = []
+        for name, func in (("start_tunnel_proxy", lambda app, proxy=None: self.started.append((app, proxy)) or proxy),
+                           ("stop_tunnel_proxy", lambda quiet=False: self.stopped.append(quiet) or True)):
+            ctx = mock.patch.object(radeon_setup, name, func)
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        # 命令行的提示打到终端，测试里收起来
+        for redirect in (contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+            redirect.__enter__()
+            self.addCleanup(redirect.__exit__, None, None, None)
+
+    def _status(self, text):
+        return mock.patch.object(radeon_setup.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=text))
+
+    def test_解析rc_tunnel_status(self):
+        with self._status(self.STATUS):
+            status = radeon_setup._rc_tunnel_status(Path("rc-tunnel"))
+        self.assertEqual(status, {"running": True, "local_port": 28770, "url": "https://rc-abc.radeon.example"})
+        with self._status(""):
+            self.assertFalse(radeon_setup._rc_tunnel_status(Path("rc-tunnel"))["running"])
+
+    def test_隧道指向本机代理时只换代理目标(self):
+        with self._status(self.STATUS), mock.patch.object(radeon_setup, "_read_proxy_state", lambda: {"proxy_port": 28770}), \
+                mock.patch.object(radeon_setup.subprocess, "call") as call:
+            self.assertEqual(radeon_setup.setup_tunnel(18766, as_local=True), 0)
+        self.assertEqual(self.started, [(18766, 28770)])
+        call.assert_not_called()  # 不重开隧道
+
+    def test_已有别的隧道时不动代理(self):
+        with self._status(self.STATUS), mock.patch.object(radeon_setup, "_read_proxy_state", lambda: {"proxy_port": 28766}), \
+                mock.patch.object(radeon_setup.subprocess, "call") as call:
+            self.assertEqual(radeon_setup.setup_tunnel(18766, as_local=True), 1)
+        self.assertEqual((self.started, self.stopped), ([], []))
+        call.assert_not_called()
+
+    def test_切换失败时把代理恢复到原来的应用(self):
+        calls = []
+
+        def start(app, proxy=None):
+            calls.append((app, proxy))
+            if len(calls) == 1:
+                raise RuntimeError("新代理没起来")
+            return proxy
+
+        with self._status(self.STATUS), \
+                mock.patch.object(radeon_setup, "_read_proxy_state", lambda: {"proxy_port": 28770, "app_port": 18770}), \
+                mock.patch.object(radeon_setup, "start_tunnel_proxy", start), \
+                mock.patch.object(radeon_setup.subprocess, "call") as call:
+            with self.assertRaises(RuntimeError):
+                radeon_setup.setup_tunnel(18766, as_local=True)
+        self.assertEqual(calls, [(18766, 28770), (18770, 28770)])
+        self.assertEqual(self.stopped, [True])
+        call.assert_not_called()
+
+    def test_切换时按CtrlC不再恢复(self):
+        calls = []
+
+        def start(app, proxy=None):
+            calls.append((app, proxy))
+            raise KeyboardInterrupt
+
+        with self._status(self.STATUS), \
+                mock.patch.object(radeon_setup, "_read_proxy_state", lambda: {"proxy_port": 28770, "app_port": 18770}), \
+                mock.patch.object(radeon_setup, "start_tunnel_proxy", start):
+            with self.assertRaises(KeyboardInterrupt):
+                radeon_setup.setup_tunnel(18766, as_local=True)
+        self.assertEqual(calls, [(18766, 28770)])
+
+    def test_rc_tunnel明确没有隧道时先收掉留下的代理再开(self):
+        events = []
+        with self._status("FRPC running: false\n"), \
+                mock.patch.object(radeon_setup, "stop_tunnel_proxy", lambda quiet=False: events.append("stop") or True), \
+                mock.patch.object(radeon_setup, "start_tunnel_proxy",
+                                  lambda app, proxy=None: events.append(("start", app, proxy)) or proxy), \
+                mock.patch.object(radeon_setup.subprocess, "call", return_value=0) as call:
+            self.assertEqual(radeon_setup.setup_tunnel(18766, as_local=True, proxy_port=28766), 0)
+        self.assertEqual(events, ["stop", ("start", 18766, 28766)])
+        self.assertEqual(call.call_args[0][0][-3:], ["expose", "--port", "28766"])
+
+    def test_判断不了隧道状态时不收旧代理(self):
+        with self._status(""), mock.patch.object(radeon_setup.subprocess, "call", return_value=0):
+            self.assertEqual(radeon_setup.setup_tunnel(18766, as_local=True, proxy_port=28766), 0)
+        # 是否已有代理在运行交给 start_tunnel_proxy 判断（有就报错），这里不主动收掉
+        self.assertEqual((self.started, self.stopped), ([(18766, 28766)], []))
+
+    def test_状态里的FRPC_running只认true和false(self):
+        for text, expected in (("FRPC running: false\n", False), ("FRPC running: TRUE\n", True),
+                               ("FRPC running: maybe\n", None), ("garbage", None)):
+            with self.subTest(text=text), self._status(text):
+                self.assertIs(radeon_setup._rc_tunnel_status(Path("rc-tunnel"))["running"], expected)
+
+
+# —— 出网代理拦截的下载：raw.githubusercontent.com、tiktoken 编码文件 ——
+
+
+class _StaticHandler(BaseHTTPRequestHandler):
+    """按路径返回 server.files 里的字节，并记录每次请求的路径。"""
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.server.hits.append(self.path)
+        body = self.server.files.get(self.path)
+        if body is None:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _zip_bytes(root: str, files: dict[str, bytes]) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(f"{root}/", b"")
+        for name, data in files.items():
+            zf.writestr(f"{root}/{name}", data)
+    return buf.getvalue()
+
+
+class GithubRawFallbackTest(unittest.TestCase):
+    COMMIT = "3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache_root = Path(tmp.name)
+        archive = _zip_bytes(f"locomo-{self.COMMIT}", {"data/locomo10.json": b'{"ok": true}', "a b.txt": b"space"})
+        self.server = start_server(_StaticHandler, hits=[], files={
+            f"/snap-research/locomo/zip/{self.COMMIT}": archive, "/snap-research/locomo/zip/main": archive})
+        self.addCleanup(self.server.close)
+        for ctx in (
+            no_proxy_env(),
+            mock.patch.dict(os.environ, {"XDG_CACHE_HOME": tmp.name}),
+            mock.patch.object(patch, "_in_radeon_pod", lambda: True),
+            mock.patch.object(patch, "_GITHUB_ARCHIVE_URL",
+                              f"http://127.0.0.1:{self.server.port}/{{owner}}/{{repo}}/zip/{{ref}}"),
+        ):
+            ctx.start()
+            self.addCleanup(ctx.stop)
+
+    def raw(self, ref: str, path: str) -> str:
+        return f"https://raw.githubusercontent.com/snap-research/locomo/{ref}/{path}"
+
+    def test_固定提交的文件从源码包取出且只下载一次(self):
+        url = self.raw(self.COMMIT, "data/locomo10.json")
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            self.assertEqual(resp.read(), b'{"ok": true}')
+        self.assertEqual(urllib.request.build_opener().open(url, timeout=5).read(), b'{"ok": true}')
+        self.assertEqual(urllib.request.urlopen(self.raw(self.COMMIT, "a%20b.txt"), timeout=5).read(), b"space")
+        self.assertEqual(len(self.server.server.hits), 1)
+
+    def test_包里没有的文件按404处理(self):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(self.raw(self.COMMIT, "data/missing.json"), timeout=5)
+        self.assertEqual(ctx.exception.code, 404)
+
+    def test_分支名不缓存(self):
+        for _ in range(2):
+            self.assertEqual(urllib.request.urlopen(self.raw("main", "data/locomo10.json"), timeout=5).read(), b'{"ok": true}')
+        self.assertEqual(len(self.server.server.hits), 2)
+        cache = self.cache_root / "how-agentic-rocm/github/snap-research/locomo"
+        self.assertEqual(list(cache.iterdir()), [])
+
+
+class TiktokenCacheTest(unittest.TestCase):
+    VOCAB = {"a": 0, "Ġthe": 1, "Ċ": 2, "<|endoftext|>": 100257}
+    EXPECTED = b"YQ== 0\nIHRoZQ== 1\nCg== 2\n"  # a、" the"、"\n"；特殊词元不进编码文件
+
+    def setUp(self):
+        import hashlib
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = Path(tmp.name) / "tiktoken"
+        env = no_proxy_env()
+        env.start()
+        self.addCleanup(env.stop)
+        self.server = start_server(_StaticHandler, files={"/vocab.json": json.dumps(self.VOCAB).encode()}, hits=[])
+        self.addCleanup(self.server.close)
+        self.url = f"http://127.0.0.1:{self.server.port}/vocab.json"
+        self.sha = hashlib.sha256(self.EXPECTED).hexdigest()
+        self.target = self.cache / hashlib.sha1(radeon_setup.TIKTOKEN_CL100K_URL.encode()).hexdigest()
+
+    def test_字节级词表还原成tiktoken格式(self):
+        self.assertEqual(radeon_setup.tiktoken_bpe_from_vocab(self.VOCAB), self.EXPECTED)
+        decoder = radeon_setup._gpt2_byte_decoder()
+        self.assertEqual(sorted(decoder.values()), list(range(256)))
+
+    def test_写进tiktoken的缓存文件名且只下载一次(self):
+        path = radeon_setup.ensure_tiktoken_cache(self.cache, self.url, self.sha)
+        self.assertEqual(path, self.target)
+        self.assertEqual(path.read_bytes(), self.EXPECTED)
+        radeon_setup.ensure_tiktoken_cache(self.cache, self.url, self.sha)
+        self.assertEqual(len(self.server.server.hits), 1)
+
+    def test_哈希不符时不写缓存(self):
+        with self.assertRaises(ValueError):
+            radeon_setup.ensure_tiktoken_cache(self.cache, self.url, "0" * 64)
+        self.assertFalse(self.target.exists())
+
+    def test_缓存损坏时重新生成(self):
+        self.cache.mkdir(parents=True)
+        self.target.write_bytes(b"broken")
+        radeon_setup.ensure_tiktoken_cache(self.cache, self.url, self.sha)
+        self.assertEqual(self.target.read_bytes(), self.EXPECTED)
 
 
 if __name__ == "__main__":

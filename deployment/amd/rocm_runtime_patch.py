@@ -22,6 +22,11 @@ so tutorial code under code/ runs unmodified:
    When native ``torchcodec`` shared libraries are unavailable for the ROCm
    PyTorch build, provides a ``torchcodec.decoders.VideoDecoder`` shim backed by
    PyAV (``av``) and switches ``LeRobotDataset`` from ``torchcodec`` to ``pyav``.
+3. 集群出网代理：
+   - ``ProxyHandler({})`` 的调用方仍走 Pod 的出网代理（不走会一直卡住）。
+   - ``raw.githubusercontent.com`` 经代理放行但连不上（第 5 章 LoCoMo 数据、A-MEM 上游文件），
+     在实验台里改从 ``codeload.github.com`` 下载同一提交的源码包、取出对应文件；
+     各章原有的 SHA-256 校验照常生效。
 """
 from __future__ import annotations
 
@@ -163,6 +168,67 @@ def _inherit_pod_proxy_env() -> None:
         pass
 
 
+def _in_radeon_pod() -> bool:
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
+    return "egress-proxy" in proxy or ".svc" in proxy
+
+
+_GITHUB_RAW_HOST = "raw.githubusercontent.com"
+_GITHUB_ARCHIVE_URL = "https://codeload.github.com/{owner}/{repo}/zip/{ref}"
+
+
+def _github_raw_from_archive(opener, url: str, open_args: tuple, open_kwargs: dict):
+    """把 raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> 换成同一 ref 的 codeload 源码包里的文件。
+
+    40 位提交号的源码包缓存在 $XDG_CACHE_HOME/how-agentic-rocm/github/ 下，同一仓库的多个文件只下载一次；
+    分支名等可变 ref 不缓存。文件不在包里时按原地址的 404 处理。
+    """
+    import email.message
+    import io
+    import re
+    import shutil
+    import tempfile
+    import urllib.error
+    import urllib.response
+    import zipfile
+    from pathlib import Path
+
+    parts = urllib.parse.urlsplit(url).path.lstrip("/").split("/", 3)
+    if len(parts) < 4:
+        return None
+    owner, repo, ref, member = parts
+    pinned = re.fullmatch(r"[0-9a-f]{40}", ref) is not None
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "how-agentic-rocm/github" / owner / repo
+    archive = cache / f"{ref}.zip"
+    if not (pinned and archive.is_file()):
+        cache.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=cache, suffix=".part")
+        try:
+            archive_url = _GITHUB_ARCHIVE_URL.format(owner=owner, repo=repo, ref=ref)
+            with os.fdopen(fd, "wb") as fh, opener.open(archive_url, None, *open_args, **open_kwargs) as resp:
+                shutil.copyfileobj(resp, fh)
+            if pinned:
+                os.replace(tmp_name, archive)
+            else:
+                archive = Path(tmp_name)
+        except BaseException:
+            Path(tmp_name).unlink(missing_ok=True)
+            raise
+    headers = email.message.Message()
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            root = zf.namelist()[0].split("/", 1)[0]
+            data = zf.read(f"{root}/{urllib.parse.unquote(member)}")
+    except KeyError:
+        raise urllib.error.HTTPError(url, 404, "Not Found", headers, None) from None
+    finally:
+        if not pinned:
+            archive.unlink(missing_ok=True)
+    headers["Content-Type"] = "application/octet-stream"
+    headers["Content-Length"] = str(len(data))
+    return urllib.response.addinfourl(io.BytesIO(data), headers, url, 200)
+
+
 def _patch_urllib() -> None:
     _inherit_pod_proxy_env()
     # Inside Radeon Cloud pods, outbound Internet traffic MUST traverse the cluster
@@ -171,11 +237,8 @@ def _patch_urllib() -> None:
     orig_ph_init = urllib.request.ProxyHandler.__init__
     if not getattr(orig_ph_init, "_radeon_patched", False):
         def cluster_aware_ph_init(self, proxies=None):
-            if proxies == {}:
-                import os
-                hp = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
-                if "egress-proxy" in hp or ".svc" in hp:
-                    proxies = None
+            if proxies == {} and _in_radeon_pod():
+                proxies = None
             return orig_ph_init(self, proxies)
 
         cluster_aware_ph_init._radeon_patched = True  # type: ignore[attr-defined]
@@ -190,6 +253,11 @@ def _patch_urllib() -> None:
     def wrapped_open(self, fullurl, data=None, *args, **kwargs):
         is_request = isinstance(fullurl, urllib.request.Request)
         target = fullurl.full_url if is_request else fullurl
+        if (data is None and not (is_request and fullurl.data is not None)
+                and urllib.parse.urlsplit(str(target)).hostname == _GITHUB_RAW_HOST and _in_radeon_pod()):
+            served = _github_raw_from_archive(self, str(target), args, kwargs)
+            if served is not None:
+                return served
         if _is_radeon_api(target):
             body = data if data is not None else (fullurl.data if is_request else None)
             if isinstance(body, (bytes, str)):
