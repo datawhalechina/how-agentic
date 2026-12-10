@@ -978,7 +978,8 @@ LINUX_ONLY = unittest.skipUnless(
 # 假 rc-tunnel：把每次调用记进 calls.log。
 # - expose：已有隧道时照真 rc-tunnel 的样子报错退出，否则记下端口、马上返回（真的 rc-tunnel 会自己转后台）；
 #   目录里有 fail-expose 文件时直接失败。
-# - status：照实验台上 rc-tunnel status 的格式输出（原作者实测的格式）；目录里有 no-status 文件时什么都不输出。
+# - status：照实验台上 rc-tunnel 0.3.0 实测的输出：有隧道时是 URL / Status / Local port / FRPC running / FRPC PID，
+#   没有隧道时是 "rc-tunnel: no active tunnel"、退出码 1；目录里有 no-status 文件时什么都不输出（认不出的情况）。
 # - stop：清掉记录。
 FAKE_RC_TUNNEL = """#!/bin/sh
 dir=$(dirname "$0")
@@ -991,12 +992,13 @@ case "$1" in
   status)
     if [ -f "$dir/no-status" ]; then exit 1; fi
     if [ -f "$dir/running" ]; then
-      echo "URL:          https://rc-fake.radeon.example"
-      echo "Status:       active"
-      echo "Local port:   $(cat "$dir/running")"
+      echo "URL:         https://rc-fake.radeon.example"
+      echo "Status:      active"
+      echo "Local port:  $(cat "$dir/running")"
       echo "FRPC running: true"
+      echo "FRPC PID:    138"
     else
-      echo "FRPC running: false"
+      echo "rc-tunnel: no active tunnel" >&2; exit 1
     fi;;
   stop) rm -f "$dir/running";;
 esac
@@ -1165,15 +1167,16 @@ class SetupTunnelTest(_ProxyStateCase):
         self.assertTrue(radeon_setup._is_tunnel_proxy_process(pid))
         self.assertEqual(self._get_via(proxy_port), 200)
 
-    def test_隧道已经不在时换掉留下的代理(self):
+    def test_手动rc_tunnel_stop后再开会收掉留下的代理(self):
+        # 实验台上复测发现的情况：手动执行 rc-tunnel stop 后代理还留在后台，status 输出 no active tunnel
         proxy_port = _free_port()
         radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port)
         old_pid = self._state()["pid"]
-        (self.bin_dir / "running").unlink()  # 例如手动执行了 rc-tunnel stop，代理还留在后台
+        self.assertEqual(subprocess.call([str(self.bin_dir / "rc-tunnel"), "stop"]), 0)
         self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 0)
         self.assertNotEqual(self._state()["pid"], old_pid)
         self.assertFalse(radeon_setup._is_tunnel_proxy_process(old_pid))
-        self.assertEqual(self._actions(), [f"expose --port {proxy_port}"] * 2)
+        self.assertEqual(self._actions(), [f"expose --port {proxy_port}", "stop", f"expose --port {proxy_port}"])
         self.assertEqual(self._get_via(proxy_port), 200)
 
     def test_判断不了隧道状态时不动现有代理(self):
@@ -1278,8 +1281,9 @@ class TunnelSwitchTest(unittest.TestCase):
             redirect.__enter__()
             self.addCleanup(redirect.__exit__, None, None, None)
 
-    def _status(self, text):
-        return mock.patch.object(radeon_setup.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout=text))
+    def _status(self, text, stderr="", returncode=0):
+        return mock.patch.object(radeon_setup.subprocess, "run", lambda *a, **k: types.SimpleNamespace(
+            stdout=text, stderr=stderr, returncode=returncode))
 
     def test_解析rc_tunnel_status(self):
         with self._status(self.STATUS):
@@ -1376,6 +1380,34 @@ class TunnelSwitchTest(unittest.TestCase):
                                ("FRPC running: maybe\n", None), ("garbage", None)):
             with self.subTest(text=text), self._status(text):
                 self.assertIs(radeon_setup._rc_tunnel_status(Path("rc-tunnel"))["running"], expected)
+
+    def test_实验台上实测的status输出(self):
+        # rc-tunnel 0.3.0：有隧道时多一行 FRPC PID
+        real = ("URL:         https://rc-1b378f978a2fbfaa.radeon.example\nStatus:      active\n"
+                "Local port:  28770\nFRPC running: true\nFRPC PID:    138\n")
+        with self._status(real):
+            self.assertEqual(radeon_setup._rc_tunnel_status(Path("rc-tunnel")),
+                             {"running": True, "local_port": 28770, "url": "https://rc-1b378f978a2fbfaa.radeon.example"})
+        # 没有隧道时：这一句、退出码 1；不确定打在 stdout 还是 stderr，两种都认，不分大小写
+        for stdout, stderr in (("rc-tunnel: no active tunnel\n", ""), ("", "rc-tunnel: no active tunnel\n"),
+                               ("RC-TUNNEL: No Active Tunnel", "")):
+            with self.subTest(stdout=stdout, stderr=stderr), self._status(stdout, stderr, returncode=1):
+                status = radeon_setup._rc_tunnel_status(Path("rc-tunnel"))
+                self.assertIs(status["running"], False)
+                self.assertIsNone(status["local_port"])
+        # 别的失败输出仍按"判断不了"
+        with self._status("", "rc-tunnel: permission denied\n", returncode=1):
+            self.assertIsNone(radeon_setup._rc_tunnel_status(Path("rc-tunnel"))["running"])
+
+    def test_no_active_tunnel时收掉留下的代理再开(self):
+        events = []
+        with self._status("", "rc-tunnel: no active tunnel\n", returncode=1), \
+                mock.patch.object(radeon_setup, "stop_tunnel_proxy", lambda quiet=False: events.append("stop") or True), \
+                mock.patch.object(radeon_setup, "start_tunnel_proxy",
+                                  lambda app, proxy=None: events.append(("start", app, proxy)) or proxy), \
+                mock.patch.object(radeon_setup.subprocess, "call", return_value=0):
+            self.assertEqual(radeon_setup.setup_tunnel(18770, as_local=True, proxy_port=28770), 0)
+        self.assertEqual(events, ["stop", ("start", 18770, 28770)])
 
 
 # —— 出网代理拦截的下载：raw.githubusercontent.com、tiktoken 编码文件 ——

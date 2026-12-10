@@ -967,11 +967,14 @@ def _print_tunnel_warning() -> None:
 def _rc_tunnel_status(rc_bin: Path) -> dict:
     """解析 rc-tunnel status 的 URL、Local port、FRPC running 三项。
 
-    running 为 True / False 是 rc-tunnel 明确给出的结果；没有这一项（命令失败、输出格式不认识）时为 None，
-    调用方按"判断不了"处理，不去动现有的代理。
+    实验台上实测（rc-tunnel 0.3.0）：有隧道时输出 URL、Status、Local port、FRPC running、FRPC PID 几行；
+    没有隧道时输出 ``rc-tunnel: no active tunnel``、退出码 1。running 为 True / False 是认得出的结果；
+    认不出的输出（命令失败、格式变了）时为 None，调用方按"判断不了"处理，不去动现有的代理。
+    stdout、stderr 合在一起看：那句"没有隧道"可能打在 stderr 上。
     """
     try:
-        out = subprocess.run([str(rc_bin), "status"], capture_output=True, text=True, timeout=30).stdout or ""
+        res = subprocess.run([str(rc_bin), "status"], capture_output=True, text=True, timeout=30)
+        out = (getattr(res, "stdout", "") or "") + "\n" + (getattr(res, "stderr", "") or "")
     except (OSError, subprocess.TimeoutExpired):
         out = ""
     info = {}
@@ -980,9 +983,15 @@ def _rc_tunnel_status(rc_bin: Path) -> dict:
         if sep:
             info[key.strip().lower()] = value.strip()
     flag = info.get("frpc running", "").lower()
+    if flag == "true":
+        running = True
+    elif flag == "false" or "no active tunnel" in out.lower():
+        running = False
+    else:
+        running = None
     local = info.get("local port", "")
     return {
-        "running": True if flag == "true" else False if flag == "false" else None,
+        "running": running,
         "local_port": int(local) if local.isdigit() else None,
         "url": info.get("url", ""),
     }
