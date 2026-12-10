@@ -2,7 +2,7 @@
 
 - **注册与登录入口**：<https://developer.amd.com.cn/login?source=91kadjjnI>
 - **Radeon Cloud 控制台**：<https://developer.amd.com.cn/radeon/?source=91kadjjnI>
-- **How-Agentic 官方模板直达**：[Radeon Cloud 模板 · How-Agentic × AMD Radeon Cloud 快速上手实验台](https://developer.amd.com.cn/radeon/templates/5843/preview)
+- **How-Agentic 官方模板直达**：[Radeon Cloud 模板 · How-Agentic × AMD Radeon Cloud 快速上手实验台](https://developer.amd.com.cn/radeon/templates/5843/preview?source=91kadjjnI)
 - **English Guide**: [README_EN.md](README_EN.md)
 
 没有本地 GPU 或不想配置 Linux 驱动时，可直接使用 **AMD Radeon Cloud（开发者云）** 运行本书实验。平台提供国内网络直连的 **AMD Radeon PRO W7900D（48 GB 显存，ROCm 10.1）** 容器实例，以及免开卡、每日自动刷新的 **Token Factory 免费大模型 API**。本目录下的 `radeon_setup.py` 与 `rocm_runtime_patch.py` 在不改动任何 `code/` 源码的前提下，完成了 ROCm 隔离环境配置、Token Factory 协议兼容、`/models` 挂载探测与第 9 章视频解码适配。
@@ -45,7 +45,7 @@ Radeon Cloud 中国区账号与 **AMD AI 开发者计划中文站** 绑定，但
 
 ### 2. 两步把积分充入 Radeon Cloud
 
-1. **中文站换出卡券字符串**：打开 **[兑取算力页](https://developer.amd.com.cn/points/redeem?source=91kadjjnI)** → 点击 **立即兑换** 输入小时数（**单账号每日上限 20 分**）→ 在页面底部 **兑换历史 → 查看云算力券** 中**完整复制**整串长字符（**30 天内必须充值，否则过期作废**）。兑换后页面会提示「算力券将于 5 分钟内到账」，实测约**半小时**后兑换历史那一条才变成「将于 30 天后过期」并出现 **查看云算力券**；积分**不会自动**进入 Radeon Cloud，在这之前 Radeon Cloud 积分一直是 0，必须完成下面第 2 步。
+1. **中文站换出卡券字符串**：打开 **[兑取算力页](https://developer.amd.com.cn/points/redeem?source=91kadjjnI)** → 点击 **立即兑换** 输入小时数（**单账号每日上限 20 分**）→ 页面会提示「算力券将于 5 分钟内到账」，实测约**半小时**后页面底部兑换历史那一条才变成「将于 30 天后过期」并出现 **查看云算力券** → 点开后**完整复制**整串长字符（**30 天内必须充值，否则过期作废**）。这一步只生成卡券，积分**不会自动**进入 Radeon Cloud（在这之前 Radeon Cloud 积分一直是 0），必须完成下面第 2 步。
 
 ![中文站开发者积分兑换云算力卡券页面](../../docs/assets/amd/screenshots/04-points-redeem.png)
 
@@ -84,8 +84,7 @@ Radeon Cloud 中国区账号与 **AMD AI 开发者计划中文站** 绑定，但
 无需手动选镜像或克隆代码，打开顶部 **[作品集（模板库）](https://developer.amd.com.cn/radeon/gallery?source=91kadjjnI)**，搜索 **`How-Agentic`**（或 **`Datawhale`**）：
 
 - **免开机预览**：点击模板卡片上的 **预览**，不消耗积分即可在线浏览引导讲义。
-- **一键拉起**：确认当前无其他运行中实例后点击 **启动**，平台自动使用经实测验证的 **`PyTorch · Latest`（ROCm 10.1 · Python 3.12 · PyTorch 2.14）** 镜像克隆本仓库，就绪后点击 **打开 JUPYTERLAB** 即可直达 [`deployment/amd/quickstart.ipynb`](quickstart.ipynb)。
-- **先改自动销毁时长**：从模板启动时，启动对话框的「自动销毁」**默认选中 `2 天`**（提示最多消耗 49 积分），忘记关机会一次用掉近一半注册赠送的积分。短实验请改成 **`2 小时`**（最多 3 积分），需要继续时在实例卡片点击「延长」。
+- **一键拉起**：确认当前无其他运行中实例后点击 **启动**。启动对话框里的「自动销毁」**默认选中 `2 天`**（提示最多消耗 49 积分），忘记关机会一次用掉近一半注册赠送的积分，短实验先改成 **`2 小时`**（最多 3 积分），需要继续时在实例卡片点击「延长」。平台自动使用经实测验证的 **`PyTorch · Latest`（ROCm 10.1 · Python 3.12 · PyTorch 2.14）** 镜像克隆本仓库，就绪后点击 **打开 JUPYTERLAB** 即可直达 [`deployment/amd/quickstart.ipynb`](quickstart.ipynb)。
 - **临时盘注意事项**：从公共模板一键启动默认挂载**临时工作区**（销毁实例后数据清空）。完成微调后请右键 `Download` 或通过 `scp` 及时导出检查点。如需跨天保留 8 GB 底模与训练产物，请改用下方「方式 B」。
 
 ![Radeon Cloud 作品集（模板库）页面](../../docs/assets/amd/screenshots/12-gallery-overview.png)
@@ -160,7 +159,7 @@ export RADEON_API_KEY="rc-你的密钥"
 python3 deployment/amd/radeon_setup.py configure-token-factory --from-env --model Qwen4-35B-A3B
 ```
 
-经 `radeon_setup.py run` 启动的程序会自动加载 `rocm_runtime_patch.py`。它只处理经 `urllib`（`urlopen`、`build_opener(...).open(...)`，即 `OpenerDirector.open`）和 `httpx` 的 `Client.request`（含 `.post()` 等）发往 Token Factory 的请求；第 5 章 5-1、5-4 走 OpenAI SDK（httpx 的 `Client.send`），第 6 章 6-1～6-4 的 `shared/transport.py` 用 `http.client` 直连，都不在补丁范围内。补丁做两处兼容：
+经 `radeon_setup.py run` 启动的程序会自动加载 `rocm_runtime_patch.py`。它只处理经 `urllib`（`urlopen`、`build_opener(...).open(...)`，即 `OpenerDirector.open`）和 `httpx` 的 `Client.request`（含 `.post()` 等）发往 Token Factory 的请求。第 5 章 5-1 和 5-4 的摘要生成（`summary.py`）走 OpenAI SDK（httpx 的 `Client.send`），第 6 章 6-1～6-4 的 `shared/transport.py` 用 `http.client` 直连，都不在补丁范围内；5-3 的实验、5-4 的问答（`qa.py`）经各自的 `transport.py` 调 `httpx.Client.post`，A-MEM、Feya、片场也用 `httpx.Client.post`，都在范围内。补丁做两处兼容：
 
 - **去掉值为 `null` 的推理字段**：Token Factory 的回复带 `"reasoning_content": null`，智能体把回复原样放回对话再请求时会被拒收（HTTP 400 `ZodError`），补丁在发出前去掉 assistant 消息里值为 `null` 的 `reasoning_content`、`reasoning`。
 - **默认关闭思考**：`Qwen4-35B-A3B` 默认开启思考，第 1 章写最终答案会超过程序 45 秒的读超时。没有显式设置思考开关的 chat 请求，补丁默认加上 `chat_template_kwargs: {"enable_thinking": false}`；代码里已经写了开关的请求照原样处理。想保留模型默认的思考，启动时加环境变量 `HOW_AGENTIC_TF_KEEP_THINKING=1`，例如 `HOW_AGENTIC_TF_KEEP_THINKING=1 python3 deployment/amd/radeon_setup.py run --api feya -- python app.py`（Feya 设置里取消「关闭深度思考」时不会发送开关，同样要加这个变量才会开启思考）。对比思考条件的实验也要加这个变量，例如第 5 章 A-MEM 扩展的 `json_output_adapter`（模型默认）和 `nonthinking_adapter`（显式关思考）两组：不加的话，在 Token Factory 上两组都会被关掉思考，对比就没有意义。
@@ -230,7 +229,7 @@ python3 deployment/amd/radeon_setup.py check-gpu writer
 | **实验 5-5：Feya 记忆模型 GPU 微调与推理评测**（`Qwen3-4B` LoRA SFT） | `python3 deployment/amd/radeon_setup.py check-gpu writer`<br>`python3 deployment/amd/radeon_setup.py install writer && python3 deployment/amd/radeon_setup.py models writer`<br>`python3 deployment/amd/radeon_setup.py run writer -- python run.py prepare`<br>`python3 deployment/amd/radeon_setup.py run writer -- python train.py --model /workspace/how-agentic-data/models/qwen3-4b --output /workspace/how-agentic-data/runs/writer-01 --batch-size 2 --accumulation 8`<br>`python3 deployment/amd/radeon_setup.py run writer -- python evaluate.py --backend local --model /workspace/how-agentic-data/models/qwen3-4b --adapter /workspace/how-agentic-data/models/writer --output /workspace/how-agentic-data/runs/writer-eval` | 针对 W7900D 48 GB 显存采用 `--batch-size 2 --accumulation 8`（实测占用约 17.3 GiB），完整支持微调与本地推理评测 |
 | **实验 9-2：SmolVLA 机器人策略 GPU 训练与导出** | `python3 deployment/amd/radeon_setup.py check-gpu food`<br>`python3 deployment/amd/radeon_setup.py install food && python3 deployment/amd/radeon_setup.py models food-training`<br>`python3 deployment/amd/radeon_setup.py run food -- python shared/audit_data.py --root /workspace/how-agentic-data/chapter09/data --output /workspace/how-agentic-data/chapter09/prepared`<br>`python3 deployment/amd/radeon_setup.py run food -- python ../../deployment/amd/rocm_ch09_run.py --resources /workspace/how-agentic-data/chapter09 --output /workspace/how-agentic-data/chapter09/results/rocm-01 --run` | `rocm_runtime_patch.py` 自动提供按帧寻址的 `PyAV` 解码垫片（避免大视频块超出 55 GiB 容器内存）。训练完成后执行 `export_policy.py` 打包回本机驱动仿真 |
 | **第 8 章：退货环境验证 + 已训练 GRPO/GiGPO 策略 ROCm 推理对比** | `python3 deployment/amd/radeon_setup.py run returns-env -- python run.py --verify --output /workspace/how-agentic-data/ch08-verify.json`<br>`python3 deployment/amd/radeon_setup.py install ch08-eval && python3 deployment/amd/radeon_setup.py models returns`<br>`python3 deployment/amd/radeon_setup.py run ch08-eval -- python ../../deployment/amd/rocm_ch08_eval.py returns --model /workspace/how-agentic-data/models/qwen3-4b --compare-model /workspace/how-agentic-data/models/returns --limit 16 --output /workspace/how-agentic-data/ch08-returns-compare.json` | 在单卡 W7900D 上真实运行多步交互轨迹，对比基座与 RL 训练后策略表现。`8-1`/`8-3` 在线训练因显存、内存与存储超限由 `check-gpu` 自动拦截 |
-| **打开网页项目界面**（第 5 章 Feya / 第 6 章短片工作台 / 第 7 章灯火小镇） | 第 7 章小镇，终端 1：`python3 deployment/amd/radeon_setup.py run --api town -- python app.py --port 18770 --data /workspace/how-agentic-data/town`<br>终端 2：`python3 deployment/amd/radeon_setup.py tunnel 18770 --as-local`<br>第 6 章片场（默认端口 18766）：`python3 deployment/amd/radeon_setup.py tunnel 18766 --as-local`<br>第 5 章 Feya（默认端口 8765，自带访问口令）：`python3 deployment/amd/radeon_setup.py tunnel 8765`<br>换端口或用完：`python3 deployment/amd/radeon_setup.py tunnel --stop` | 平台禁用 `ssh -L` 转发，`tunnel` 子命令调用容器内置 `rc-tunnel expose --port` 生成公网访问地址。片场、小镇只接受本机来源的请求，经隧道访问会 `403`；`--as-local` 先在后台起一个本机反向代理，把请求的 `Host`、`Origin` 改成 `127.0.0.1:<端口>` 再转给应用，隧道暴露的是代理端口（默认为应用端口 + 10000）。**同一时间只能开一个隧道**，换端口前先 `tunnel --stop`（同时停掉隧道和代理） |
+| **打开网页项目界面**（第 5 章 Feya / 第 6 章短片工作台 / 第 7 章灯火小镇） | 第 7 章小镇（默认端口 18770），终端 1：`python3 deployment/amd/radeon_setup.py run --api town -- python app.py --port 18770 --data /workspace/how-agentic-data/town`<br>终端 2：`python3 deployment/amd/radeon_setup.py tunnel 18770 --as-local`<br>第 6 章片场（默认端口 18766），终端 1：`python3 deployment/amd/radeon_setup.py run --api film -- python app.py`<br>终端 2：`python3 deployment/amd/radeon_setup.py tunnel 18766 --as-local`<br>第 5 章 Feya（默认端口 8765），终端 1：`python3 deployment/amd/radeon_setup.py run --api feya -- python app.py`<br>终端 2：`python3 deployment/amd/radeon_setup.py tunnel 8765`<br>用完或要换端口（例如从小镇换到片场）时再执行：`python3 deployment/amd/radeon_setup.py tunnel --stop` | 平台禁用 `ssh -L` 转发，`tunnel` 子命令调用容器内置 `rc-tunnel expose --port` 生成公网访问地址。片场、小镇只接受本机来源的请求，经隧道访问会 `403`；`--as-local` 先在后台起一个本机反向代理，把请求的 `Host`、`Origin` 改成 `127.0.0.1:<端口>` 再转给应用，隧道暴露的是代理端口（默认为应用端口 + 10000）。**同一时间只能开一个隧道**，`tunnel --stop` 会同时停掉隧道和本机代理。Feya 启动时终端会打印带 `#access=口令` 的地址，打开隧道地址时把 `#access=口令` 接在后面。片场不配模型也能打开 `/showcase` 看示例成片；要让它调用 Token Factory，按 `code/chapter06/film_studio/API_SETUP.md` 复制一份配置，`llm.base_url` 填 Token Factory 地址、`llm.model` 填模型 ID、`llm.key_env` 填 `FILM_LLM_KEY`，再给 `app.py` 加 `--config 配置路径` |
 
 ---
 
@@ -239,7 +238,7 @@ python3 deployment/amd/radeon_setup.py check-gpu writer
 | 事项 | 当前平台表现与边界 | 推荐处理方式 |
 | --- | --- | --- |
 | **第 8 章在线 RL 训练（`8-1` / `8-3`）** | 原实现峰值需 52.3–83.9 GiB 显存、150 GiB 内存及 100–250 GB 检查点存储（超出单卡容器 48 GB VRAM / 55 GiB RAM / 约 90 GiB 可用工作区），且绑定 CUDA `verl`/`flash-attn` | `check-gpu calculator/gigpo` 默认执行容器限制拦截。在 Radeon Cloud 运行 `8-2`/`8-4` 环境实验与 `rocm_ch08_eval.py` 已训练策略推理对比，并对照 `results/reference/` 学习曲线 |
-| **Tavily 搜索 / 高德地图实时外网接口** | 容器出网经集群安全代理过滤，`api.tavily.com` 与 `restapi.amap.com` 返回 `403`（ModelScope、清华源、GitHub、Token Factory、DeepSeek、通义、智谱、方舟均直通） | 云端体验第 1–4 章本地资料、MCP、Skills、RAG 与记忆。需实时联网搜索或高德路线时在本机运行（本机仍可免费调 Token Factory）。第 1 章缺 `TAVILY_API_KEY` 会直接退出，`run ch01` 在没有配置时自动填入占位值：搜索会失败，回答里没有来源链接 |
+| **Tavily 搜索 / 高德地图实时外网接口** | 容器出网经集群安全代理过滤，`api.tavily.com` 与 `restapi.amap.com` 返回 `403`（ModelScope、清华源、GitHub、Token Factory、DeepSeek、通义、智谱、方舟均直通） | 云端体验第 1–4 章本地资料、MCP、Skills、RAG 与记忆。需实时联网搜索或高德路线时在本机运行（本机仍可免费调 Token Factory）。第 1 章缺 `TAVILY_API_KEY` 会直接退出：环境变量和 `code/chapter01/.env` 里都没有 `TAVILY_API_KEY` 时，`run ch01` 自动填入占位值，搜索会失败，回答只能依据本地资料，不会附上可靠的来源链接 |
 | **经隧道打开网页项目** | `rc-tunnel` 生成的是公网地址，同一时间只能开一个隧道（再开会提示 `a tunnel process is already running`）。片场、小镇自带的本机来源检查会挡住隧道请求（`仅供本机访问` / `请求来源不符`） | 片场、小镇用 `tunnel <端口> --as-local`，换端口先 `tunnel --stop`。经代理放行后，**拿到隧道地址的人都能像在本机一样操作应用**（Feya 有访问口令，片场、小镇没有），隧道地址不要外传，用完立即 `tunnel --stop` |
 | **第 9 章物理仿真 & 第 10 章 Docker 沙盒** | 云容器无桌面 Vulkan 渲染与 Docker 守护进程（与 AutoDL 镜像边界一致） | 第 9 章采用「Radeon Cloud 云端训 9-2 + 本地电脑跑小食铺仿真」，第 10 章在本地开启 Docker 并连接 Token Factory 免费 API |
 | **VS Code / Cursor Remote-SSH** | 平台关闭了 SSH TCP 转发（`AllowTcpForwarding no`），远程 IDE 会卡在初始化 Server | 直接使用浏览器 **JupyterLab** 或本地终端纯命令行 `ssh` + `scp`，长时训练用 `nohup ... > /workspace/train.log 2>&1 &` 挂后台 |

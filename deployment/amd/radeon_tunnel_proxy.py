@@ -179,7 +179,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def _forward(self) -> None:
         if self.headers.get("Upgrade"):
-            self._reply_error(501, "本机代理不支持 WebSocket 等协议升级。")
+            self._reply_error(501, "本机代理不支持 WebSocket 等协议升级。", close=True)
             return
         transfer_encoding = self.headers.get("Transfer-Encoding")
         length_header = self.headers.get("Content-Length")
@@ -191,13 +191,15 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     raise ValueError("不支持这种 Transfer-Encoding")
                 chunked_body = self._read_chunked_body()
             elif length_header is not None:
-                length = int(length_header)
-                if length < 0:
+                # 只认十进制数字：int() 还认 "+5"、"5_0" 这类写法，报错文字也不该回给浏览器。
+                value = length_header.strip()
+                if not (value.isascii() and value.isdigit()):
                     raise ValueError("Content-Length 无效")
+                length = int(value)
         except ValueError as exc:
-            self._reply_error(400, str(exc))
-            # 正文格式不对，后面的字节已经对不上请求边界，这条连接不能再复用。
-            self.close_connection = True
+            # 这里的 ValueError 都是上面自己写的固定文案。正文格式不对，后面的字节已经对不上
+            # 请求边界，这条连接不能再复用。
+            self._reply_error(400, str(exc), close=True)
             return
 
         conn = http.client.HTTPConnection(TARGET_HOST, self.server.target_port, timeout=_UPSTREAM_TIMEOUT)
@@ -230,9 +232,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 return
             except (OSError, http.client.HTTPException) as exc:
                 self.log_error("转发到 %s 失败：%r", self.server.local, exc)
-                self._reply_error(502, f"连不上本机应用 {self.server.local}，请确认应用已经启动。")
                 # 请求正文可能还没读完，这条连接不能再复用。
-                self.close_connection = True
+                self._reply_error(502, f"连不上本机应用 {self.server.local}，请确认应用已经启动。", close=True)
                 return
             self._relay(response)
         finally:
@@ -310,13 +311,18 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 break
             self.wfile.write(piece)
 
-    def _reply_error(self, status: int, message: str) -> None:
+    def _reply_error(self, status: int, message: str, close: bool = False) -> None:
+        """回一个纯文本错误。close=True 时带上 Connection: close，回完关掉这条连接。"""
         body = (message + "\n").encode("utf-8")
+        if close:
+            self.close_connection = True
         try:
             self.send_response_only(status)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if close:
+                self.send_header("Connection", "close")
             self.end_headers()
             if self.command != "HEAD":
                 self.wfile.write(body)

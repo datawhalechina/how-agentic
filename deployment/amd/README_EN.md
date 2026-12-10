@@ -2,7 +2,7 @@
 
 - **Sign Up / Log In**: <https://developer.amd.com.cn/login?source=91kadjjnI>
 - **Radeon Cloud Console**: <https://developer.amd.com.cn/radeon/?source=91kadjjnI>
-- **How-Agentic Public Template**: [Radeon Cloud Template · How-Agentic × AMD Radeon Cloud Quick-Start Lab](https://developer.amd.com.cn/radeon/templates/5843/preview)
+- **How-Agentic Public Template**: [Radeon Cloud Template · How-Agentic × AMD Radeon Cloud Quick-Start Lab](https://developer.amd.com.cn/radeon/templates/5843/preview?source=91kadjjnI)
 - **中文指南**: [README.md](README.md)
 
 If you do not have a local GPU or prefer a ready-to-run cloud environment, you can run **How-Agentic** on **AMD Radeon Cloud**. It provides **AMD Radeon PRO W7900D (48 GB VRAM, ROCm 10.1)** container instances alongside **Token Factory** (daily free online LLM/VLM API quota without launching a GPU instance). All ROCm environment isolation, Token Factory protocol shims, `/models` mount detection, and Chapter 9 video decoding adapters live under [`deployment/amd/`](README.md) with **zero modifications** to `code/`.
@@ -39,7 +39,7 @@ Scan the QR code below or open <https://developer.amd.com.cn/login?source=91kadj
 
 ### Step 2: Convert Points to Cloud Credits (2 Steps)
 
-1. **Generate a voucher string on the portal**: Visit **[Redeem Compute](https://developer.amd.com.cn/points/redeem?source=91kadjjnI)** (`1 point = 1 hour`, up to **20 points/day**) and copy the full voucher string from the redemption history (**valid for 30 days** before redemption). The page says the voucher arrives "within 5 minutes", but in practice it takes **about half an hour** before the history entry shows **查看云算力券 (View cloud voucher)**. Credits are **not** added to Radeon Cloud automatically: your Radeon Cloud balance stays at 0 until you complete step 2.
+1. **Generate a voucher string on the portal**: Visit **[Redeem Compute](https://developer.amd.com.cn/points/redeem?source=91kadjjnI)** (`1 point = 1 hour`, up to **20 points/day**) and click **立即兑换 (Redeem now)**. The page says the voucher arrives "within 5 minutes", but in practice it takes **about half an hour** before the redemption history entry shows **查看云算力券 (View cloud voucher)**; open it and copy the full voucher string (**valid for 30 days** before redemption). This step only generates the voucher: credits are **not** added to Radeon Cloud automatically, and your Radeon Cloud balance stays at 0 until you complete step 2.
 2. **Redeem in Radeon Cloud**: Open **[Credits & Usage](https://developer.amd.com.cn/radeon/activity?source=91kadjjnI)** → **Redeem credits** → paste the full string (ignore the `RDN-` placeholder format) → **Redeem** (**valid for 90 days** once credited; `1 GPU · 16 vCPU · 55 GB` bills `1 credit/hour` rounded up per started hour).
 
 ![Portal Points Redemption Page](../../docs/assets/amd/screenshots/04-points-redeem.png)
@@ -61,7 +61,7 @@ Each account runs at most **1 active instance** at a time. Choose your launch pa
 <em>Figure 8 Choosing between free Token Factory API, 1-click Gallery Template, Custom Persistent `/workspace` + `/models` mount, and Exclusive Model API.</em>
 
 - **Prerequisite for local terminal SSH**: Before launching an instance, add your `.pub` key under **[Settings](https://developer.amd.com.cn/radeon/settings?source=91kadjjnI) → SSH Keys**. Instances started without a saved SSH key do not enable `sshd`.
-- **Option A (Recommended — Gallery Public Template)**: Open **[Gallery](https://developer.amd.com.cn/radeon/gallery?source=91kadjjnI)**, search **`How-Agentic`** (or **`Datawhale`**), and click **Launch**. Once `Ready`, click **Open JupyterLab** to enter [`deployment/amd/quickstart.ipynb`](quickstart.ipynb) directly. *(Note: Gallery launches use temporary storage by default—download checkpoints before destroying.)* **Change the Auto-delete timer before launching**: the launch dialog defaults to **`2 days`** (up to 49 credits); pick **`2h`** (up to 3 credits) for short labs and extend from the instance card if needed.
+- **Option A (Recommended — Gallery Public Template)**: Open **[Gallery](https://developer.amd.com.cn/radeon/gallery?source=91kadjjnI)**, search **`How-Agentic`** (or **`Datawhale`**), and click **Launch**. In the launch dialog, **Auto-delete defaults to `2 days`** (up to 49 credits): change it to **`2h`** (up to 3 credits) for short labs and extend from the instance card if needed. Once `Ready`, click **Open JupyterLab** to enter [`deployment/amd/quickstart.ipynb`](quickstart.ipynb) directly. *(Note: Gallery launches use temporary storage by default—download checkpoints before destroying.)*
 - **Option B (Multi-day Fine-Tuning — Custom Persistent `/workspace`)**: On the **[Console Home](https://developer.amd.com.cn/radeon/?source=91kadjjnI)**, toggle **Customize**, select **`PyTorch · Latest` (`ROCm 10.1.0 · Python 3.12 · PyTorch 2.14.0`)**, pick a resource pool marked **Available** (e.g. `HF`; a full pool will likely fail to launch), switch storage to **Persistent `/workspace`**, optionally mount a read-only `/models` volume, and choose the shortest **Auto-delete** timer (e.g. `2h`; options vary by pool).
 
 ![Radeon Cloud Custom Launch Options](../../docs/assets/amd/screenshots/09-launch-customize.png)
@@ -89,10 +89,10 @@ export RADEON_API_KEY="rc-your-key"
 python3 deployment/amd/radeon_setup.py configure-token-factory --from-env --model Qwen4-35B-A3B
 ```
 
-Programs launched through `radeon_setup.py run` load `rocm_runtime_patch.py`. It only handles Token Factory requests sent through `urllib` (`urlopen` and `build_opener(...).open(...)`, i.e. `OpenerDirector.open`) and httpx's `Client.request` (including `.post()` and friends). Labs 5-1 and 5-4 use the OpenAI SDK (httpx `Client.send`) and Chapter 6's `shared/transport.py` (6-1~6-4) uses `http.client` directly, so they are outside the patch. The patch makes two adjustments:
+Programs launched through `radeon_setup.py run` load `rocm_runtime_patch.py`. It only handles Token Factory requests sent through `urllib` (`urlopen` and `build_opener(...).open(...)`, i.e. `OpenerDirector.open`) and httpx's `Client.request` (including `.post()` and friends). Lab 5-1 and the summary step of Lab 5-4 (`summary.py`) use the OpenAI SDK (httpx `Client.send`), and Chapter 6's `shared/transport.py` (6-1~6-4) uses `http.client` directly, so they are outside the patch. Lab 5-3's experiment and Lab 5-4's QA (`qa.py`) go through their own `transport.py` with `httpx.Client.post`, and A-MEM, Feya and Film Studio also use `httpx.Client.post`, so those are covered. The patch makes two adjustments:
 
 - **Drops `null` reasoning fields**: Token Factory replies contain `"reasoning_content": null`, and it rejects that same field when an agent sends the reply back (HTTP 400 `ZodError`). The patch removes `reasoning_content` / `reasoning` from assistant messages when their value is `null`.
-- **Turns thinking off by default**: `Qwen4-35B-A3B` thinks by default, which pushes Chapter 1's final answer past the program's 45-second read timeout. Chat requests without an explicit thinking switch get `chat_template_kwargs: {"enable_thinking": false}`; requests that already set one are left as they are. To keep the model's default thinking, set `HOW_AGENTIC_TF_KEEP_THINKING=1`, e.g. `HOW_AGENTIC_TF_KEEP_THINKING=1 python3 deployment/amd/radeon_setup.py run --api feya -- python app.py` (Feya sends no switch when "disable deep thinking" is unchecked, so it needs this variable too). Experiments that compare thinking conditions need it as well, e.g. the Chapter 5 A-MEM extension's `json_output_adapter` (model default) and `nonthinking_adapter` (thinking explicitly off): without the variable, both conditions run with thinking off on Token Factory and the comparison is meaningless.
+- **Turns thinking off by default**: `Qwen4-35B-A3B` thinks by default, which pushes Chapter 1's final answer past the program's 45-second read timeout. Chat requests without an explicit thinking switch get `chat_template_kwargs: {"enable_thinking": false}`; requests that already set one are left as they are. To keep the model's default thinking, set `HOW_AGENTIC_TF_KEEP_THINKING=1`, e.g. `HOW_AGENTIC_TF_KEEP_THINKING=1 python3 deployment/amd/radeon_setup.py run --api feya -- python app.py` (Feya sends no switch when its `"关闭深度思考"` (disable deep thinking) option is unchecked, so it needs this variable too). Experiments that compare thinking conditions need it as well, e.g. the Chapter 5 A-MEM extension's `json_output_adapter` (model default) and `nonthinking_adapter` (thinking explicitly off): without the variable, both conditions run with thinking off on Token Factory and the comparison is meaningless.
 
 Need dedicated serving without base-tier rate limits for custom checkpoints (e.g., Chapter 5 LoRA or Chapter 8 RL models)? Switch **Deploy Type** on the console home to **Model API**, click **Custom model**, and fill in the model source and a `vllm serve` command (`1 credit/hour`).
 
@@ -143,14 +143,18 @@ python3 deployment/amd/radeon_setup.py install food && python3 deployment/amd/ra
 python3 deployment/amd/radeon_setup.py run food -- python shared/audit_data.py --root /workspace/how-agentic-data/chapter09/data --output /workspace/how-agentic-data/chapter09/prepared
 python3 deployment/amd/radeon_setup.py run food -- python ../../deployment/amd/rocm_ch09_run.py --resources /workspace/how-agentic-data/chapter09 --output /workspace/how-agentic-data/chapter09/results/rocm-01 --run
 
-# 4) Expose Web UI apps (Feya / Film Studio / Lantern Town) via built-in rc-tunnel
-#    Film Studio (18766) and Lantern Town (18770) only accept local requests: add --as-local
+# 4) Open a Web UI app via the built-in rc-tunnel (e.g. Lantern Town, port 18770)
+#    Terminal 1: start the app
+python3 deployment/amd/radeon_setup.py run --api town -- python app.py --port 18770 --data /workspace/how-agentic-data/town
+#    Terminal 2: Film Studio (18766) and Lantern Town (18770) only accept local requests, so add --as-local
 python3 deployment/amd/radeon_setup.py tunnel 18770 --as-local
-#    Feya (8765) has its own access token and works without it
-python3 deployment/amd/radeon_setup.py tunnel 8765
-#    Only one tunnel can run at a time: stop it (and the local proxy) before switching ports
-python3 deployment/amd/radeon_setup.py tunnel --stop
+#    Alternatively, Feya (8765) has its own access token and needs no --as-local:
+#    python3 deployment/amd/radeon_setup.py tunnel 8765
 ```
 
+When you are done, or want to switch apps (e.g. from Lantern Town to Film Studio), run `python3 deployment/amd/radeon_setup.py tunnel --stop`: only one tunnel can run at a time, and this command stops both the tunnel and the local proxy.
+
+- Start Film Studio with `python3 deployment/amd/radeon_setup.py run --api film -- python app.py` (port 18766). Without a model configured it still serves `/showcase` with the sample film; to call Token Factory, copy a config as described in `code/chapter06/film_studio/API_SETUP.md`, set `llm.base_url` to the Token Factory endpoint, `llm.model` to a model ID and `llm.key_env` to `FILM_LLM_KEY`, then add `--config <path>` to `app.py`.
+- Start Feya with `python3 deployment/amd/radeon_setup.py run --api feya -- python app.py` (port 8765). It prints a URL ending in `#access=<token>`; append that `#access=<token>` to the tunnel URL.
 - `--as-local` starts a background reverse proxy on `127.0.0.1` (default port: app port + 10000) that rewrites `Host` and `Origin` to `127.0.0.1:<port>` before forwarding, and exposes the proxy port through the tunnel. **Anyone with the tunnel URL can then use the app as if they were local** (Feya has an access token, Film Studio and Lantern Town do not), so do not share the URL and run `tunnel --stop` when you are done.
-- Tavily and AMap are blocked by the cluster egress proxy. Chapter 1 exits without `TAVILY_API_KEY`, so `run ch01` fills in a placeholder when none is configured: searches fail and the answer has no source links.
+- Tavily and AMap are blocked by the cluster egress proxy, and Chapter 1 exits without `TAVILY_API_KEY`. When neither the environment nor `code/chapter01/.env` provides `TAVILY_API_KEY`, `run ch01` fills in a placeholder: searches fail, and the answer can only draw on the local documents without reliable source links.

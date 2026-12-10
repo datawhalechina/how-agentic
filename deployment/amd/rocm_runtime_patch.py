@@ -8,15 +8,16 @@ so tutorial code under code/ runs unmodified:
    (sent by Chapter 3, 5, and 7 clients) into Token Factory's supported
    ``{"chat_template_kwargs": {"enable_thinking": false}}`` format, avoiding
    HTTP 400 ``unsupported_parameter`` errors.
-   另外三件事（同样只改发往 /radeon/api/v1 的请求）：
-   - 去掉 assistant 消息里值为 null 的 ``reasoning_content`` / ``reasoning``：
-     Token Factory 的回复带 ``"reasoning_content": null``，工具循环把回复原样放回
-     messages 再发，会被它自己的校验拒绝（HTTP 400 ZodError）。
-   - 发往 /chat/completions 且没有显式思考开关的请求，默认加
-     ``chat_template_kwargs.enable_thinking = false``：默认模型 Qwen4-35B-A3B
-     开着思考，第 1 章写最终答案会超过 45 秒的读超时。设环境变量
-     ``HOW_AGENTIC_TF_KEEP_THINKING=1`` 可以关掉这个默认。
-   - 除 ``urlopen`` 外也覆盖 ``build_opener(...).open(...)``（第 1～4 章用它）。
+   Also, for requests to /radeon/api/v1 only:
+   - Drops null ``reasoning_content`` / ``reasoning`` from assistant messages.
+     Token Factory replies carry ``"reasoning_content": null`` and reject the
+     same field when a tool loop sends the reply back (HTTP 400 ZodError).
+   - Adds ``chat_template_kwargs.enable_thinking = false`` to /chat/completions
+     requests that set no thinking switch: the default Qwen4-35B-A3B thinks by
+     default and Chapter 1's final answer exceeds its 45-second read timeout.
+     Set ``HOW_AGENTIC_TF_KEEP_THINKING=1`` to keep the model default.
+   - Hooks ``OpenerDirector.open`` so ``build_opener(...).open(...)``
+     (Chapters 1-4) is covered as well as ``urlopen``.
 2. Chapter 9 video decoding on ROCm + Python 3.12:
    When native ``torchcodec`` shared libraries are unavailable for the ROCm
    PyTorch build, provides a ``torchcodec.decoders.VideoDecoder`` shim backed by

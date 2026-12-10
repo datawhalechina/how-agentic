@@ -18,8 +18,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import http.client
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -118,7 +120,7 @@ def start_server(handler, **attrs) -> _Server:
     return _Server(server)
 
 
-# —— H1、H2：rocm_runtime_patch ——
+# —— rocm_runtime_patch：null 推理字段、默认关思考 ——
 
 
 class RewriteChatDictTest(unittest.TestCase):
@@ -475,7 +477,7 @@ class HttpxPatchTest(unittest.TestCase):
         self.assertIn("reasoning_content", captured[2][1]["messages"][2])
 
 
-# —— H3：radeon_tunnel_proxy ——
+# —— radeon_tunnel_proxy：经隧道访问时改成本机来源 ——
 
 
 class _FakeAppHandler(BaseHTTPRequestHandler):
@@ -687,18 +689,36 @@ class TunnelProxyTest(unittest.TestCase):
         self.assertIn(b" 200 ", head.split(b"\r\n")[0])
         self.assertEqual(json.loads(body)["path"], "/whoami?q=1")
 
-    def test_分块长度为负数时报格式错误不会一直读(self):
+    def _raw(self, request: bytes) -> tuple[bytes, list[bytes], bytes]:
+        """原样发一段请求，读到代理关连接为止（不带 Connection: close，验证是代理自己关的）。"""
         with socket.create_connection(("127.0.0.1", self.proxy.port), timeout=5) as s:
-            s.sendall(
-                f"POST /echo HTTP/1.1\r\nHost: {PUBLIC_HOST}\r\nTransfer-Encoding: chunked\r\n"
-                "Content-Type: text/plain\r\nConnection: close\r\n\r\n-1\r\n".encode()
-            )
+            s.sendall(request)
             data = b""
             while chunk := s.recv(65536):
                 data += chunk
-        status_line = data.split(b"\r\n", 1)[0]
+        head, _, body = data.partition(b"\r\n\r\n")
+        status_line, *headers = head.split(b"\r\n")
+        return status_line, [h.lower() for h in headers], body
+
+    def test_分块长度为负数时报格式错误不会一直读(self):
+        status_line, headers, body = self._raw(
+            f"POST /echo HTTP/1.1\r\nHost: {PUBLIC_HOST}\r\nTransfer-Encoding: chunked\r\n"
+            "Content-Type: text/plain\r\n\r\n-1\r\n".encode()
+        )
         self.assertIn(b" 400 ", status_line)
-        self.assertIn("分块请求格式不对".encode(), data)
+        self.assertIn(b"connection: close", headers)
+        self.assertIn("分块请求格式不对".encode(), body)
+
+    def test_Content_Length无效时回固定文案并关连接(self):
+        for value in ("abc", "-5", "+5", "5_0", "1 2"):
+            with self.subTest(value=value):
+                status_line, headers, body = self._raw(
+                    f"POST /echo HTTP/1.1\r\nHost: {PUBLIC_HOST}\r\nContent-Type: text/plain\r\n"
+                    f"Content-Length: {value}\r\n\r\n".encode()
+                )
+                self.assertIn(b" 400 ", status_line)
+                self.assertIn(b"connection: close", headers)
+                self.assertEqual(body.decode("utf-8").strip(), "Content-Length 无效")
 
     def test_应用发1xx中间响应时回502(self):
         response, body = self._get("/early-hints")
@@ -807,7 +827,7 @@ class RealTownThroughProxyTest(unittest.TestCase):
             self.assertEqual(response.status, 200, path)
 
 
-# —— H4、H3 的命令行部分：radeon_setup ——
+# —— radeon_setup：第 1 章 Tavily 占位值、tunnel --as-local / --stop ——
 
 
 class TavilyPlaceholderTest(unittest.TestCase):
@@ -877,6 +897,71 @@ class TunnelArgumentTest(unittest.TestCase):
             self.assertNotEqual(port, taken)
             self.assertTrue(1 <= port <= 65535)
             self.assertTrue(radeon_setup._port_is_free(port))
+
+
+class TunnelExposeHintTest(unittest.TestCase):
+    """不带 --as-local 的 tunnel <端口>：rc-tunnel 失败时也要提示用 tunnel --stop（不涉及代理，各平台都能测）。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name) / "home"
+        self.rc = home / ".local" / "bin" / "rc-tunnel"
+        self.rc.parent.mkdir(parents=True)
+        self.rc.write_text("#!/bin/sh\n", encoding="utf-8")
+        for ctx in (
+            mock.patch.object(radeon_setup.Path, "home", return_value=home),
+            mock.patch.dict(os.environ, {"HOW_AGENTIC_DATA": str(Path(tmp.name) / "data")}),
+        ):
+            ctx.start()
+            self.addCleanup(ctx.stop)
+
+    def _tunnel(self, returncode: int) -> tuple[int, str, mock.MagicMock]:
+        err = io.StringIO()
+        with mock.patch.object(radeon_setup.subprocess, "call", return_value=returncode) as call, \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = radeon_setup.setup_tunnel(18770)
+        return code, err.getvalue(), call
+
+    def test_失败时提示先执行tunnel_stop(self):
+        code, err, call = self._tunnel(1)
+        self.assertEqual(code, 1)
+        call.assert_called_once_with([str(self.rc), "expose", "--port", "18770"])
+        self.assertIn("radeon_setup.py tunnel --stop", err)
+
+    def test_成功时不提示(self):
+        code, err, _ = self._tunnel(0)
+        self.assertEqual((code, err), (0, ""))
+
+
+class ProxyStateFileTest(unittest.TestCase):
+    """状态文件坏掉或不是 JSON 对象时，读取、判断是否在运行、停止都不抛异常，并清掉状态文件。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = mock.patch.dict(os.environ, {"HOW_AGENTIC_DATA": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.state_file = Path(tmp.name) / "tunnel" / "proxy.json"
+        self.state_file.parent.mkdir(parents=True)
+
+    def test_没有状态文件(self):
+        self.assertIsNone(radeon_setup._read_proxy_state())
+        self.assertIsNone(radeon_setup._running_proxy_state())
+        self.assertFalse(radeon_setup.stop_tunnel_proxy(quiet=True))
+
+    def test_坏掉或不是对象的状态文件(self):
+        for text in ("[1, 2]", '"x"', "null", "3", "not json", '{"pid": "123"}'):
+            with self.subTest(text=text):
+                self.state_file.write_text(text, encoding="utf-8")
+                state = radeon_setup._read_proxy_state()
+                self.assertIsInstance(state, dict)
+                self.assertIsNone(radeon_setup._running_proxy_state())
+                self.assertFalse(self.state_file.exists())
+                self.state_file.write_text(text, encoding="utf-8")
+                self.assertFalse(radeon_setup.stop_tunnel_proxy(quiet=True))
+                self.assertFalse(self.state_file.exists())
 
 
 LINUX_ONLY = unittest.skipUnless(
@@ -1014,6 +1099,22 @@ class SetupTunnelTest(_ProxyStateCase):
         self.assertEqual(self._calls(), [f"expose --port {proxy_port}"])
         self.assertEqual((self.bin_dir / "running").read_text().strip(), str(proxy_port))
         self.assertEqual(self._get_via(proxy_port), 200)
+
+    def test_安全提醒在expose之前打印(self):
+        # rc-tunnel 万一占着前台不返回，用隧道期间也要已经看到提醒
+        out = io.StringIO()
+        seen_at_expose = []
+        real_call = subprocess.call
+
+        def record(cmd, *args, **kwargs):
+            if "expose" in cmd:
+                seen_at_expose.append(out.getvalue())
+            return real_call(cmd, *args, **kwargs)
+
+        with mock.patch.object(radeon_setup.subprocess, "call", side_effect=record), contextlib.redirect_stdout(out):
+            radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=_free_port())
+        self.assertEqual(len(seen_at_expose), 1)
+        self.assertIn("拿到隧道地址的人", seen_at_expose[0])
 
     def test_expose失败时收回刚起的代理(self):
         # 隧道已经被别的端口占着（例如手动开的 rc-tunnel），expose 报 already running

@@ -16,9 +16,10 @@ ROCm 10.1+, PyTorch 2.14+rocm) without modifying any source file under ``code/``
   and Chapter 9 ``pyav`` video decoding work transparently.
 - Auto-detects read-only ``/models`` mounts (symlinking SHA-256-verified weights
   with zero disk copy) and falls back to ModelScope domestic downloads.
-- ``tunnel <端口> --as-local`` 先在后台起本机反向代理（``radeon_tunnel_proxy.py``），
-  把 Host、Origin 改成本机地址再转给应用，让第 6 章片场、第 7 章小镇经 rc-tunnel 也能用；
-  ``tunnel --stop`` 同时停掉隧道和代理。
+- ``tunnel <port> --as-local`` starts a background local reverse proxy
+  (``radeon_tunnel_proxy.py``) that rewrites Host / Origin to the local address,
+  so Chapter 6 Film Studio and Chapter 7 Lantern Town work through rc-tunnel;
+  ``tunnel --stop`` stops both the tunnel and the proxy.
 """
 from __future__ import annotations
 
@@ -655,17 +656,26 @@ def _wait_process_exit(pid: int, seconds: float) -> bool:
     return True
 
 
-def stop_tunnel_proxy(quiet: bool = False) -> bool:
-    """停掉 --as-local 在后台起的代理；返回是否真的停了一个。"""
+def _read_proxy_state() -> dict | None:
+    """读 --as-local 的状态文件：没有文件返回 None；读不了、不是 JSON 对象时返回空 dict。"""
     state_file = _tunnel_state_dir() / "proxy.json"
     if not state_file.is_file():
-        if not quiet:
-            print("没有在后台运行的本机代理。", flush=True)
-        return False
+        return None
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        state = {}
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def stop_tunnel_proxy(quiet: bool = False) -> bool:
+    """停掉 --as-local 在后台起的代理；返回是否真的停了一个。"""
+    state_file = _tunnel_state_dir() / "proxy.json"
+    state = _read_proxy_state()
+    if state is None:
+        if not quiet:
+            print("没有在后台运行的本机代理。", flush=True)
+        return False
     pid = state.get("pid")
     stopped = False
     if isinstance(pid, int) and _is_tunnel_proxy_process(pid):
@@ -689,17 +699,13 @@ def stop_tunnel_proxy(quiet: bool = False) -> bool:
 
 def _running_proxy_state() -> dict | None:
     """状态文件里记的代理还在运行就返回状态；记的代理已经不在了，顺手清掉状态文件。"""
-    state_file = _tunnel_state_dir() / "proxy.json"
-    if not state_file.is_file():
+    state = _read_proxy_state()
+    if state is None:
         return None
-    try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        state = {}
-    pid = state.get("pid") if isinstance(state, dict) else None
+    pid = state.get("pid")
     if isinstance(pid, int) and _is_tunnel_proxy_process(pid):
         return state
-    state_file.unlink(missing_ok=True)
+    (_tunnel_state_dir() / "proxy.json").unlink(missing_ok=True)
     return None
 
 
@@ -796,9 +802,19 @@ def setup_tunnel(port: int | None, as_local: bool = False, proxy_port: int | Non
     if port is None:
         return subprocess.call([str(rc_bin), "--help"])
     if not as_local:
-        return subprocess.call([str(rc_bin), "expose", "--port", str(port)])
+        code = subprocess.call([str(rc_bin), "expose", "--port", str(port)])
+        if code != 0:
+            _print_expose_failure_hint()
+        return code
 
     expose_port = start_tunnel_proxy(port, proxy_port)
+    # 提醒放在 expose 之前：rc-tunnel 万一占着前台不返回，用隧道期间也看得到。
+    print(
+        "注意：经本机代理访问时，应用的本机来源检查不再起作用，拿到隧道地址的人都能像在本机一样操作这个应用"
+        "（小镇、片场没有访问口令）。隧道地址不要外传；用完或换端口前执行 "
+        "python3 deployment/amd/radeon_setup.py tunnel --stop（同时停掉隧道和代理）。",
+        flush=True,
+    )
     try:
         code = subprocess.call([str(rc_bin), "expose", "--port", str(expose_port)])
     except KeyboardInterrupt:
@@ -806,20 +822,19 @@ def setup_tunnel(port: int | None, as_local: bool = False, proxy_port: int | Non
         raise
     if code != 0:
         stop_tunnel_proxy(quiet=True)
-        print(
-            "rc-tunnel 没能开启隧道，已停掉刚启动的本机代理。"
-            "如果提示已有隧道在运行，先执行 python3 deployment/amd/radeon_setup.py tunnel --stop 再重试。",
-            file=sys.stderr,
-            flush=True,
-        )
-        return code
+        print("已停掉刚启动的本机代理。", file=sys.stderr, flush=True)
+        _print_expose_failure_hint()
+    return code
+
+
+def _print_expose_failure_hint() -> None:
+    # 不要只照 rc-tunnel 的提示执行 rc-tunnel stop：--as-local 开过隧道时，那样会把本机代理留在后台。
     print(
-        "注意：经本机代理访问时，应用的本机来源检查不再起作用，拿到上面隧道地址的人都能像在本机一样操作这个应用"
-        "（小镇、片场没有访问口令）。隧道地址不要外传；用完或换端口前执行 "
-        "python3 deployment/amd/radeon_setup.py tunnel --stop（同时停掉隧道和代理）。",
+        "rc-tunnel 没能开启隧道。如果提示已有隧道在运行，先执行 "
+        "python3 deployment/amd/radeon_setup.py tunnel --stop 再重试（会同时停掉 --as-local 留在后台的本机代理）。",
+        file=sys.stderr,
         flush=True,
     )
-    return code
 
 
 def _install_rc_tunnel_via_python(rc_bin: Path) -> None:
