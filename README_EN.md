@@ -74,7 +74,7 @@ The manuscript and companion code are organized separately so each chapter can b
 
 > *How-Agentic PDF: [V1.0.0](https://github.com/datawhalechina/how-agentic/releases/tag/V1.0.0) is now available (2026-12-09). [English PDF](https://github.com/datawhalechina/how-agentic/releases/download/V1.0.0/How-Agentic-EN-V1.0.0-20261209.pdf) | [Chinese PDF](https://github.com/datawhalechina/how-agentic/releases/download/V1.0.0/How-Agentic-V1.0.0-20261209.pdf).*
 >
-> *How-Agentic PDF Mirror (China): Link coming soon.*
+> *How-Agentic PDF Mirror (China): [https://www.datawhale.cn/learn/summary/449](https://www.datawhale.cn/learn/summary/449)*
 
 ## 💡 How to Study
 

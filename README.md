@@ -74,7 +74,7 @@
 
 > *How-Agentic PDF：[V1.0.0](https://github.com/datawhalechina/how-agentic/releases/tag/V1.0.0) 已发布（2026-12-09）。[中文版下载](https://github.com/datawhalechina/how-agentic/releases/download/V1.0.0/How-Agentic-V1.0.0-20261209.pdf) | [英文版下载](https://github.com/datawhalechina/how-agentic/releases/download/V1.0.0/How-Agentic-EN-V1.0.0-20261209.pdf)。*
 >
-> *How-Agentic PDF 国内下载地址：待补充。*
+> *How-Agentic PDF 国内下载地址：[https://www.datawhale.cn/learn/summary/449](https://www.datawhale.cn/learn/summary/449)*
 
 ## 💡 如何学习
 
