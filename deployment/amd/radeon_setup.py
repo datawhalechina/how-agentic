@@ -59,6 +59,10 @@ TIKTOKEN_CL100K_URL = "https://openaipublic.blob.core.windows.net/encodings/cl10
 TIKTOKEN_CL100K_SHA256 = "223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7"
 TIKTOKEN_CL100K_VOCAB = "https://modelscope.cn/models/yanghaitao/tiktoken_cl100k_base/resolve/master/vocab.json"
 TIKTOKEN_CL100K_RANKS = 100256
+# 真正调用 cl100k_base 的环境（各自目录下有 tiktoken.get_encoding("cl100k_base")）；别的环境不去准备，
+# ModelScope 卡住时也不拖慢它们。
+TIKTOKEN_PROFILES = frozenset({"ch03", "ch04", "retrieval", "history", "relations", "summary"})
+TIKTOKEN_DOWNLOAD_TIMEOUT = 20
 sys.path.insert(0, str(HERE))
 import rocm_runtime_patch as _radeon_runtime_patch  # noqa: E402, F401
 
@@ -510,10 +514,17 @@ def run_profile(profile: str, use_api: bool, command: list[str]) -> int:
         exec_cmd = command
 
     env = runtime_env(py.parent.parent)
-    try:
-        ensure_tiktoken_cache(Path(env["TIKTOKEN_CACHE_DIR"]))
-    except (OSError, ValueError, KeyError) as exc:
-        print(f"未能准备 tiktoken 的 cl100k_base 编码缓存（{exc}）；用到 tiktoken 的实验会因出网代理拦截而失败。", flush=True)
+    if profile in TIKTOKEN_PROFILES:
+        try:
+            ensure_tiktoken_cache(Path(env["TIKTOKEN_CACHE_DIR"]))
+        except Exception as exc:
+            # 准备不了只影响用到 tiktoken 的那几步，不能让 run 本身失败（截断的响应、格式不对的 JSON 等都可能出现）；
+            # KeyboardInterrupt 不是 Exception，照样传出去。
+            print(
+                f"未能准备 tiktoken 的 cl100k_base 编码缓存（{type(exc).__name__}: {exc}）；"
+                "用到 tiktoken 的步骤会因出网代理拦截而失败。",
+                flush=True,
+            )
     if use_api:
         sys.path.insert(0, str(AUTODL))
         import api_config
@@ -577,9 +588,17 @@ def tiktoken_bpe_from_vocab(vocab: dict[str, int], ranks: int = TIKTOKEN_CL100K_
     """把 Hugging Face 字节级 vocab.json 还原成 tiktoken 的编码文件：每行“base64(词元字节) 序号”，按序号排列，不含特殊词元。"""
     import base64
 
+    # 下载回来的内容不一定是期望的格式（例如服务端返回 {"Code": ..., "Message": ...} 或数组），统一报 ValueError。
+    if not isinstance(vocab, dict):
+        raise ValueError(f"词表应为 JSON 对象，实际是 {type(vocab).__name__}")
+    if not all(isinstance(t, str) and isinstance(r, int) and not isinstance(r, bool) for t, r in vocab.items()):
+        raise ValueError("词表的每一项应为“词元字符串: 整数序号”")
     byte_of = _gpt2_byte_decoder()
     rows = sorted((rank, token) for token, rank in vocab.items() if rank < ranks)
-    return b"".join(base64.b64encode(bytes(byte_of[ch] for ch in token)) + b" %d\n" % rank for rank, token in rows)
+    try:
+        return b"".join(base64.b64encode(bytes(byte_of[ch] for ch in token)) + b" %d\n" % rank for rank, token in rows)
+    except KeyError as exc:
+        raise ValueError(f"词表里有不属于字节级 BPE 的字符：{exc}") from None
 
 
 def ensure_tiktoken_cache(cache_dir: Path, vocab_url: str = TIKTOKEN_CL100K_VOCAB,
@@ -590,7 +609,7 @@ def ensure_tiktoken_cache(cache_dir: Path, vocab_url: str = TIKTOKEN_CL100K_VOCA
     target = cache_dir / hashlib.sha1(TIKTOKEN_CL100K_URL.encode()).hexdigest()
     if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == expected_sha256:
         return target
-    with urllib.request.urlopen(vocab_url, timeout=60) as response:
+    with urllib.request.urlopen(vocab_url, timeout=TIKTOKEN_DOWNLOAD_TIMEOUT) as response:
         data = tiktoken_bpe_from_vocab(json.loads(response.read()))
     if hashlib.sha256(data).hexdigest() != expected_sha256:
         raise ValueError(f"由 {vocab_url} 重建的编码文件与 tiktoken 记录的 SHA-256 不一致")
@@ -917,17 +936,22 @@ def _retarget_tunnel_proxy(app_port: int, current: dict) -> int:
         print("已取消切换，本机代理已停掉；重新执行这条命令，或先 tunnel --stop 再重开。", file=sys.stderr, flush=True)
         raise
     except Exception:
+        restored = False
         if isinstance(old_app, int) and old_app != app_port:
             try:
                 start_tunnel_proxy(old_app, proxy_port)
+                restored = True
                 print(f"没能把代理切到 127.0.0.1:{app_port}，已恢复到原来的 127.0.0.1:{old_app}。", file=sys.stderr, flush=True)
             except Exception:
-                print(
-                    "没能恢复原来的本机代理，隧道暂时打不开；先执行 "
-                    "python3 deployment/amd/radeon_setup.py tunnel --stop 再重开。",
-                    file=sys.stderr,
-                    flush=True,
-                )
+                pass
+        if not restored:
+            # 包括状态文件里没记原来的应用端口、原来就是同一个端口而没法恢复的情况。
+            print(
+                "本机代理没能起来，隧道暂时打不开；先执行 "
+                "python3 deployment/amd/radeon_setup.py tunnel --stop 再重开。",
+                file=sys.stderr,
+                flush=True,
+            )
         raise
 
 

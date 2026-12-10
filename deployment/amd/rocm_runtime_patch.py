@@ -26,7 +26,7 @@ so tutorial code under code/ runs unmodified:
    - ``ProxyHandler({})`` 的调用方仍走 Pod 的出网代理（不走会一直卡住）。
    - ``raw.githubusercontent.com`` 经代理放行但连不上（第 5 章 LoCoMo 数据、A-MEM 上游文件），
      在实验台里改从 ``codeload.github.com`` 下载同一提交的源码包、取出对应文件；
-     各章原有的 SHA-256 校验照常生效。
+     只改写 40 位固定提交的 GET 请求，各章原有的 SHA-256 校验照常生效。
 """
 from __future__ import annotations
 
@@ -178,10 +178,12 @@ _GITHUB_ARCHIVE_URL = "https://codeload.github.com/{owner}/{repo}/zip/{ref}"
 
 
 def _github_raw_from_archive(opener, url: str, open_args: tuple, open_kwargs: dict):
-    """把 raw.githubusercontent.com/<owner>/<repo>/<ref>/<path> 换成同一 ref 的 codeload 源码包里的文件。
+    """把 raw.githubusercontent.com/<owner>/<repo>/<40 位提交号>/<path> 换成同一提交的 codeload 源码包里的文件。
 
-    40 位提交号的源码包缓存在 $XDG_CACHE_HOME/how-agentic-rocm/github/ 下，同一仓库的多个文件只下载一次；
-    分支名等可变 ref 不缓存。文件不在包里时按原地址的 404 处理。
+    只改写固定提交，其他地址返回 None、原样请求：教程里的 raw 地址都是固定提交；分支名等可变 ref
+    每取一个文件就要下载整个仓库包（有的仓库包几百 MB），``refs/heads/<分支>`` 这种写法也拆不出 ref。
+    源码包缓存在 $XDG_CACHE_HOME/how-agentic-rocm/github/ 下，同一提交的多个文件只下载一次；
+    下载完先确认能当 zip 打开才放进缓存，缓存的包坏了删掉重下一次。文件不在包里时按原地址的 404 处理。
     """
     import email.message
     import io
@@ -197,33 +199,49 @@ def _github_raw_from_archive(opener, url: str, open_args: tuple, open_kwargs: di
     if len(parts) < 4:
         return None
     owner, repo, ref, member = parts
-    pinned = re.fullmatch(r"[0-9a-f]{40}", ref) is not None
+    if re.fullmatch(r"[0-9a-f]{40}", ref) is None:
+        return None
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "how-agentic-rocm/github" / owner / repo
     archive = cache / f"{ref}.zip"
-    if not (pinned and archive.is_file()):
+    archive_url = _GITHUB_ARCHIVE_URL.format(owner=owner, repo=repo, ref=ref)
+
+    def download() -> None:
         cache.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(dir=cache, suffix=".part")
         try:
-            archive_url = _GITHUB_ARCHIVE_URL.format(owner=owner, repo=repo, ref=ref)
             with os.fdopen(fd, "wb") as fh, opener.open(archive_url, None, *open_args, **open_kwargs) as resp:
                 shutil.copyfileobj(resp, fh)
-            if pinned:
-                os.replace(tmp_name, archive)
-            else:
-                archive = Path(tmp_name)
+            try:
+                with zipfile.ZipFile(tmp_name):
+                    pass
+            except zipfile.BadZipFile:
+                raise urllib.error.URLError(f"{archive_url} 返回的不是有效的 zip 源码包") from None
+            os.replace(tmp_name, archive)
         except BaseException:
             Path(tmp_name).unlink(missing_ok=True)
             raise
-    headers = email.message.Message()
-    try:
+
+    def read_member() -> bytes:
         with zipfile.ZipFile(archive) as zf:
-            root = zf.namelist()[0].split("/", 1)[0]
-            data = zf.read(f"{root}/{urllib.parse.unquote(member)}")
+            names = zf.namelist()
+            if not names:
+                raise zipfile.BadZipFile("源码包是空的")
+            root = names[0].split("/", 1)[0]
+            return zf.read(f"{root}/{urllib.parse.unquote(member)}")
+
+    headers = email.message.Message()
+    if not archive.is_file():
+        download()
+    try:
+        try:
+            data = read_member()
+        except zipfile.BadZipFile:
+            # 缓存的包坏了（例如写到一半磁盘满了）：删掉重下一次，不让它一直坏下去。
+            archive.unlink(missing_ok=True)
+            download()
+            data = read_member()
     except KeyError:
         raise urllib.error.HTTPError(url, 404, "Not Found", headers, None) from None
-    finally:
-        if not pinned:
-            archive.unlink(missing_ok=True)
     headers["Content-Type"] = "application/octet-stream"
     headers["Content-Length"] = str(len(data))
     return urllib.response.addinfourl(io.BytesIO(data), headers, url, 200)
@@ -253,7 +271,8 @@ def _patch_urllib() -> None:
     def wrapped_open(self, fullurl, data=None, *args, **kwargs):
         is_request = isinstance(fullurl, urllib.request.Request)
         target = fullurl.full_url if is_request else fullurl
-        if (data is None and not (is_request and fullurl.data is not None)
+        # 只改写 GET：带正文的请求、HEAD / DELETE 等原样发出。
+        if (data is None and not (is_request and (fullurl.data is not None or fullurl.get_method() != "GET"))
                 and urllib.parse.urlsplit(str(target)).hostname == _GITHUB_RAW_HOST and _in_radeon_pod()):
             served = _github_raw_from_archive(self, str(target), args, kwargs)
             if served is not None:

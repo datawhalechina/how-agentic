@@ -16,7 +16,8 @@
   切换代理目标、隧道是别的端口时不动、判断不了状态时不收旧代理，以及 expose 失败和 Ctrl+C 分支
   （真实代理的用例只在 Linux 上跑，rc-tunnel 用假脚本）；由 vocab.json 重建 tiktoken 的 cl100k_base 缓存
   并按 SHA-256 核对。
-- rocm_runtime_patch：实验台里 raw.githubusercontent.com 改从同一提交的源码包取文件。
+- rocm_runtime_patch：实验台里 raw.githubusercontent.com 的固定提交 GET 请求改从同一提交的源码包取文件，
+  分支名等可变 ref、HEAD 等原样请求；缓存的源码包坏了会重下。
 - 所有用例都不连外网：下载用本机起的假服务器代替。
 """
 from __future__ import annotations
@@ -28,6 +29,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -39,6 +41,7 @@ import types
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -1270,7 +1273,8 @@ class TunnelSwitchTest(unittest.TestCase):
             ctx.start()
             self.addCleanup(ctx.stop)
         # 命令行的提示打到终端，测试里收起来
-        for redirect in (contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+        self.err = io.StringIO()
+        for redirect in (contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(self.err)):
             redirect.__enter__()
             self.addCleanup(redirect.__exit__, None, None, None)
 
@@ -1282,7 +1286,7 @@ class TunnelSwitchTest(unittest.TestCase):
             status = radeon_setup._rc_tunnel_status(Path("rc-tunnel"))
         self.assertEqual(status, {"running": True, "local_port": 28770, "url": "https://rc-abc.radeon.example"})
         with self._status(""):
-            self.assertFalse(radeon_setup._rc_tunnel_status(Path("rc-tunnel"))["running"])
+            self.assertIsNone(radeon_setup._rc_tunnel_status(Path("rc-tunnel"))["running"])
 
     def test_隧道指向本机代理时只换代理目标(self):
         with self._status(self.STATUS), mock.patch.object(radeon_setup, "_read_proxy_state", lambda: {"proxy_port": 28770}), \
@@ -1316,6 +1320,25 @@ class TunnelSwitchTest(unittest.TestCase):
         self.assertEqual(calls, [(18766, 28770), (18770, 28770)])
         self.assertEqual(self.stopped, [True])
         call.assert_not_called()
+
+    def test_切换失败又没法恢复时提示先stop(self):
+        # 状态文件里没记原来的应用端口，或者原来就是同一个端口：不恢复，但要告诉学习者隧道暂时打不开
+        for state in ({"proxy_port": 28770}, {"proxy_port": 28770, "app_port": 18766}):
+            with self.subTest(state=state):
+                self.err.seek(0)
+                self.err.truncate()
+                calls = []
+
+                def start(app, proxy=None):
+                    calls.append((app, proxy))
+                    raise RuntimeError("新代理没起来")
+
+                with self._status(self.STATUS), mock.patch.object(radeon_setup, "_read_proxy_state", lambda: state), \
+                        mock.patch.object(radeon_setup, "start_tunnel_proxy", start):
+                    with self.assertRaises(RuntimeError):
+                        radeon_setup.setup_tunnel(18766, as_local=True)
+                self.assertEqual(calls, [(18766, 28770)])
+                self.assertIn("tunnel --stop", self.err.getvalue())
 
     def test_切换时按CtrlC不再恢复(self):
         calls = []
@@ -1388,16 +1411,31 @@ def _zip_bytes(root: str, files: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
+class _RejectConnectHandler(BaseHTTPRequestHandler):
+    """充当 https 代理：记下 CONNECT 的目标后拒绝，证明请求按原地址发出、又不真的连外网。"""
+
+    def log_message(self, *args):
+        pass
+
+    def do_CONNECT(self):
+        self.server.hits.append(self.path)
+        self.send_error(403)
+
+
 class GithubRawFallbackTest(unittest.TestCase):
     COMMIT = "3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376"
+    BAD_COMMIT = "0" * 40
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.cache_root = Path(tmp.name)
+        self.cache = self.cache_root / "how-agentic-rocm/github/snap-research/locomo"
         archive = _zip_bytes(f"locomo-{self.COMMIT}", {"data/locomo10.json": b'{"ok": true}', "a b.txt": b"space"})
         self.server = start_server(_StaticHandler, hits=[], files={
-            f"/snap-research/locomo/zip/{self.COMMIT}": archive, "/snap-research/locomo/zip/main": archive})
+            f"/snap-research/locomo/zip/{self.COMMIT}": archive,
+            f"/snap-research/locomo/zip/{self.BAD_COMMIT}": b"not a zip",
+            "/snap-research/locomo/zip/main": archive})
         self.addCleanup(self.server.close)
         for ctx in (
             no_proxy_env(),
@@ -1412,6 +1450,15 @@ class GithubRawFallbackTest(unittest.TestCase):
     def raw(self, ref: str, path: str) -> str:
         return f"https://raw.githubusercontent.com/snap-research/locomo/{ref}/{path}"
 
+    def through_rejecting_proxy(self):
+        """让发往 raw.githubusercontent.com 的原样请求走本机假代理（拒绝 CONNECT），返回它记下的目标。"""
+        proxy = start_server(_RejectConnectHandler, hits=[])
+        self.addCleanup(proxy.close)
+        ctx = mock.patch.dict(os.environ, {"https_proxy": f"http://127.0.0.1:{proxy.port}"})
+        ctx.start()
+        self.addCleanup(ctx.stop)
+        return proxy.server.hits
+
     def test_固定提交的文件从源码包取出且只下载一次(self):
         url = self.raw(self.COMMIT, "data/locomo10.json")
         with urllib.request.urlopen(url, timeout=5) as resp:
@@ -1425,12 +1472,39 @@ class GithubRawFallbackTest(unittest.TestCase):
             urllib.request.urlopen(self.raw(self.COMMIT, "data/missing.json"), timeout=5)
         self.assertEqual(ctx.exception.code, 404)
 
-    def test_分支名不缓存(self):
-        for _ in range(2):
-            self.assertEqual(urllib.request.urlopen(self.raw("main", "data/locomo10.json"), timeout=5).read(), b'{"ok": true}')
-        self.assertEqual(len(self.server.server.hits), 2)
-        cache = self.cache_root / "how-agentic-rocm/github/snap-research/locomo"
-        self.assertEqual(list(cache.iterdir()), [])
+    def test_分支名等可变ref不改写(self):
+        for ref, path in (("main", "data/locomo10.json"), ("refs", "heads/main/data/locomo10.json")):
+            with self.subTest(ref=ref):
+                self.assertIsNone(patch._github_raw_from_archive(urllib.request.build_opener(), self.raw(ref, path), (), {}))
+        connects = self.through_rejecting_proxy()
+        with self.assertRaises(urllib.error.URLError):
+            # 新建 opener：urlopen 会复用第一次建好的全局 opener，那时读到的代理设置里没有这个假代理
+            urllib.request.build_opener().open(self.raw("main", "data/locomo10.json"), timeout=5)
+        self.assertEqual(connects, ["raw.githubusercontent.com:443"])
+        self.assertEqual(self.server.server.hits, [])
+        self.assertFalse(self.cache.exists())
+
+    def test_只改写GET(self):
+        connects = self.through_rejecting_proxy()
+        with self.assertRaises(urllib.error.URLError):
+            request = urllib.request.Request(self.raw(self.COMMIT, "data/locomo10.json"), method="HEAD")
+            urllib.request.build_opener().open(request, timeout=5)
+        self.assertEqual(connects, ["raw.githubusercontent.com:443"])
+        self.assertEqual(self.server.server.hits, [])
+
+    def test_缓存的源码包坏了删掉重下(self):
+        self.cache.mkdir(parents=True)
+        (self.cache / f"{self.COMMIT}.zip").write_bytes(b"truncated")
+        with urllib.request.urlopen(self.raw(self.COMMIT, "data/locomo10.json"), timeout=5) as resp:
+            self.assertEqual(resp.read(), b'{"ok": true}')
+        self.assertEqual(len(self.server.server.hits), 1)
+        with zipfile.ZipFile(self.cache / f"{self.COMMIT}.zip") as zf:
+            self.assertTrue(zf.namelist())
+
+    def test_下载回来的不是zip时不进缓存(self):
+        with self.assertRaises(urllib.error.URLError):
+            urllib.request.urlopen(self.raw(self.BAD_COMMIT, "data/locomo10.json"), timeout=5)
+        self.assertEqual(list(self.cache.iterdir()), [])
 
 
 class TiktokenCacheTest(unittest.TestCase):
@@ -1474,6 +1548,72 @@ class TiktokenCacheTest(unittest.TestCase):
         self.target.write_bytes(b"broken")
         radeon_setup.ensure_tiktoken_cache(self.cache, self.url, self.sha)
         self.assertEqual(self.target.read_bytes(), self.EXPECTED)
+
+    def test_词表格式不对时报ValueError(self):
+        for vocab in ([1, 2], {"Code": "NotFound", "Message": "没有这个文件"}, {"a": True}, {"a": "0"}, {"一": 0}):
+            with self.subTest(vocab=vocab), self.assertRaises(ValueError):
+                radeon_setup.tiktoken_bpe_from_vocab(vocab)
+
+    def test_下载回来是JSON数组时报ValueError且不写缓存(self):
+        self.server.server.files["/vocab.json"] = b"[1, 2]"
+        with self.assertRaises(ValueError):
+            radeon_setup.ensure_tiktoken_cache(self.cache, self.url, self.sha)
+        self.assertFalse(self.target.exists())
+
+
+class RunProfileTiktokenTest(unittest.TestCase):
+    """run 前准备 tiktoken 缓存：只给用到 cl100k_base 的环境做，准备失败不能让 run 本身失败。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for ctx in (
+            mock.patch.dict(os.environ, {"HOW_AGENTIC_DATA": tmp.name}),
+            mock.patch.object(radeon_setup, "install_profile", lambda name: Path(sys.executable)),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            ctx.__enter__()
+            self.addCleanup(ctx.__exit__, None, None, None)
+
+    def _run(self, profile, error):
+        with mock.patch.object(radeon_setup, "ensure_tiktoken_cache", side_effect=error) as ensure, \
+                mock.patch.object(radeon_setup.subprocess, "call", return_value=0) as call:
+            code = radeon_setup.run_profile(profile, False, ["--", "python", "-c", "pass"])
+        return code, ensure, call
+
+    def test_准备失败时仍然执行命令(self):
+        errors = (http.client.IncompleteRead(b"partial"), AttributeError("list"), TypeError("dict"),
+                  ValueError("sha"), urllib.error.URLError("timed out"))
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                code, ensure, call = self._run("ch04", error)
+                self.assertEqual(code, 0)
+                ensure.assert_called_once()
+                call.assert_called_once()
+
+    def test_不用cl100k_base的环境不准备(self):
+        for profile in ("ch01", "ch02", "feya", "film", "town", "writer"):
+            with self.subTest(profile=profile):
+                code, ensure, call = self._run(profile, AssertionError("不该准备 tiktoken"))
+                self.assertEqual(code, 0)
+                ensure.assert_not_called()
+                call.assert_called_once()
+
+    def test_按CtrlC照样中断(self):
+        with self.assertRaises(KeyboardInterrupt):
+            self._run("history", KeyboardInterrupt())
+
+    def test_环境集合和代码里用到cl100k_base的目录一致(self):
+        # 以后哪一章加了 tiktoken.get_encoding，这条会提醒把环境名补进 TIKTOKEN_PROFILES
+        used = set()
+        for name, spec in radeon_setup.rocm_profiles().items():
+            for path in (ROOT / spec["cwd"]).rglob("*.py"):
+                if {"upstream", "results"} & set(path.parts):
+                    continue
+                if re.search(r"get_encoding|encoding_for_model", path.read_text(encoding="utf-8", errors="ignore")):
+                    used.add(name)
+                    break
+        self.assertEqual(used, set(radeon_setup.TIKTOKEN_PROFILES))
 
 
 if __name__ == "__main__":
