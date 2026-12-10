@@ -14,7 +14,7 @@ uv sync --locked
 
 > **使用 pip 的替代方式**：在独立虚拟环境中安装 `requirements-lock.txt`，启用 MCP 组合时安装 `requirements-mcp-lock.txt`（两者均由同一 `uv.lock` 导出）。
 
-将 `.env.example` 复制为 `.env`，按第 2 章相同方式填写模型服务地址、模型 ID、API 密钥与 Tavily 搜索密钥。本章目录可完全独立运行，不导入其他章节。以下命令适用于 Windows、macOS 与 Linux。
+将 `.env.example` 复制为 `.env`，按第 2 章相同方式填写模型服务地址、模型 ID、API 密钥与 Tavily 搜索密钥。本章主体程序可独立运行；地图连通性自检复用第 2 章脚本。以下命令适用于 Windows、macOS 与 Linux。
 
 ## 先查看输入
 
