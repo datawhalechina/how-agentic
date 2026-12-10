@@ -40,7 +40,11 @@ _NULLABLE_REASONING_FIELDS = ("reasoning_content", "reasoning")
 
 
 def _is_radeon_api(url: object) -> bool:
-    return _RADEON_API_MARKER in str(url)
+    # 只看路径：查询串、锚点里带 /radeon/api/v1 的别的地址不算。
+    try:
+        return _RADEON_API_MARKER in urllib.parse.urlsplit(str(url)).path
+    except ValueError:
+        return False
 
 
 def _is_chat_completions(url: object) -> bool:
@@ -57,17 +61,25 @@ def _keep_model_thinking() -> bool:
     return os.environ.get(_KEEP_THINKING_ENV, "").strip().lower() in ("1", "true", "yes", "on")
 
 
+_THINKING_OFF_WORDS = frozenset({"disabled", "none", "off", "false"})
+
+
 def _thinking_switch(value: object) -> bool | None:
-    """把调用方写的 ``thinking`` 换成 enable_thinking 的取值；None 表示"等于没写"。"""
+    """把调用方写的 ``thinking`` 换成 enable_thinking 的取值；None 表示"等于没写"。
+
+    关：``{"type": "disabled"}``、False / 0、字符串 disabled / none / off / false（不分大小写，
+    dict 的 type 也一样）。其余写法（enabled、带 budget_tokens 等）都表示想要思考。
+    """
     if value is None:
         return None
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, dict) and str(value.get("type", "")).lower() == "disabled":
+    if isinstance(value, (bool, int)):
+        return bool(value)
+    if isinstance(value, dict):
+        value = value.get("type", "")
+    if isinstance(value, str) and value.strip().lower() in _THINKING_OFF_WORDS:
         return False
-    # enabled 以及其他写法（如带 budget_tokens）都表示想要思考。这里一定要落成显式的
-    # enable_thinking=true：否则 thinking 字段被去掉后，同一份请求再改写一遍时会被当成
-    # "没写开关"而加上默认关思考，改写就不幂等了。
+    # 想要思考时一定要落成显式的 enable_thinking=true：否则 thinking 字段被去掉后，
+    # 同一份请求再改写一遍时会被当成"没写开关"而加上默认关思考，改写就不幂等了。
     return True
 
 
@@ -193,6 +205,31 @@ def _patch_urllib() -> None:
     urllib.request.OpenerDirector.open = wrapped_open  # type: ignore[method-assign]
 
 
+def _httpx_target(client: object, url: object) -> str:
+    """算出 httpx 这次请求实际发往的地址，用来判断要不要改写。
+
+    httpx 拼相对地址不是 URL join：它把 base_url 补成以 / 结尾，再接上去掉开头 / 的相对路径
+    （Client._merge_url）。所以 ``Client(base_url=".../radeon/api/v1").post("/chat/completions")``
+    实际发往 ``/radeon/api/v1/chat/completions``；按 join 算会得到 ``/chat/completions``，
+    补丁就漏改了。优先直接用 httpx 自己的 _merge_url，没有时按同样的规则拼。
+    """
+    merge = getattr(client, "_merge_url", None)
+    if callable(merge):
+        try:
+            return str(merge(url))
+        except Exception:
+            pass
+    text = str(url)
+    base = str(getattr(client, "base_url", None) or "")
+    try:
+        absolute = bool(urllib.parse.urlsplit(text).scheme)
+    except ValueError:
+        absolute = False
+    if absolute or not base:
+        return text
+    return base.rstrip("/") + "/" + text.lstrip("/")
+
+
 def _patch_httpx(module: types.ModuleType) -> None:
     for cls_name, is_async in (("Client", False), ("AsyncClient", True)):
         cls = getattr(module, cls_name, None)
@@ -202,7 +239,7 @@ def _patch_httpx(module: types.ModuleType) -> None:
 
         if not is_async:
             def sync_request(self, method, url, *args, _orig=orig_request, **kwargs):
-                target = str(self.base_url.join(url)) if getattr(self, "base_url", None) else str(url)
+                target = _httpx_target(self, url)
                 if method.upper() == "POST" and _is_radeon_api(target):
                     if isinstance(kwargs.get("json"), dict):
                         rewritten, changed = _rewrite_chat_dict(kwargs["json"], target)
@@ -216,7 +253,7 @@ def _patch_httpx(module: types.ModuleType) -> None:
             cls.request = sync_request
         else:
             async def async_request(self, method, url, *args, _orig=orig_request, **kwargs):
-                target = str(self.base_url.join(url)) if getattr(self, "base_url", None) else str(url)
+                target = _httpx_target(self, url)
                 if method.upper() == "POST" and _is_radeon_api(target):
                     if isinstance(kwargs.get("json"), dict):
                         rewritten, changed = _rewrite_chat_dict(kwargs["json"], target)

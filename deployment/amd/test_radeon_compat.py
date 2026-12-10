@@ -8,9 +8,12 @@
 - rocm_runtime_patch：去掉 assistant 消息里值为 null 的推理字段；默认关思考及其开关；
   build_opener().open()（含自定义 handler 的 opener、第 2 章旅行助手的真实客户端）、urlopen()
   都被改写且只改写一次；非 Token Factory 地址不动；改写幂等。
+  httpx 按它自己的拼法（base_url + 相对路径）算目标地址；只按路径判断是不是 Token Factory。
 - radeon_tunnel_proxy：Host / Origin / Referer 改写、POST 正文原样转发、流式响应不被攒住、
-  Range / 206 透传、Location 改成相对地址；有第 7 章小镇代码时，用真实小镇验证不再 403。
-- radeon_setup：第 1 章缺 Tavily 密钥时补占位值；后台代理的启动、替换和停止（仅 Linux）。
+  Range / 206 透传、Location 改成相对地址、负数分块长度和 1xx 中间响应的处理；
+  有第 7 章小镇代码时，用真实小镇验证不再 403。
+- radeon_setup：第 1 章缺 Tavily 密钥时补占位值；后台代理的启动、停止、已有代理时拒绝再开、
+  setup_tunnel 的 expose 失败和 Ctrl+C 分支（仅 Linux，rc-tunnel 用假脚本）。
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import http.client
 import importlib.util
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -97,9 +101,18 @@ class _Server:
         self.server.server_close()
 
 
+class _QuietServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        # 代理收回上游连接、测试提前关连接时对端会被重置，属于正常情况，不打印堆栈。
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)
+
+
 def start_server(handler, **attrs) -> _Server:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    server.daemon_threads = True
+    server = _QuietServer(("127.0.0.1", 0), handler)
     for key, value in attrs.items():
         setattr(server, key, value)
     return _Server(server)
@@ -163,8 +176,16 @@ class RewriteChatDictTest(unittest.TestCase):
             ({"type": "disabled"}, False),
             ({"type": "enabled"}, True),
             ({"type": "enabled", "budget_tokens": 1024}, True),
+            ({"type": "OFF"}, False),
             (False, False),
             (True, True),
+            (0, False),
+            (1, True),
+            ("disabled", False),
+            ("NONE", False),
+            ("Off", False),
+            (" false ", False),
+            ("enabled", True),
         ]
         for thinking, expected in cases:
             with self.subTest(thinking=thinking):
@@ -202,6 +223,12 @@ class RewriteChatDictTest(unittest.TestCase):
                 out, changed = patch._rewrite_chat_dict({"model": "m", "input": "x"}, url)
                 self.assertFalse(changed)
                 self.assertNotIn("chat_template_kwargs", out)
+
+    def test_只按路径判断是不是TokenFactory地址(self):
+        self.assertTrue(patch._is_radeon_api(TF_CHAT))
+        self.assertTrue(patch._is_radeon_api("http://127.0.0.1:9/radeon/api/v1/chat/completions?x=1"))
+        self.assertFalse(patch._is_radeon_api("https://api.example.com/v1/chat/completions?next=/radeon/api/v1"))
+        self.assertFalse(patch._is_radeon_api("https://api.example.com/v1/chat/completions#/radeon/api/v1"))
 
     def test_developer角色仍改成system(self):
         out, _ = patch._rewrite_chat_dict({"messages": [{"role": "developer", "content": "x"}]}, TF_CHAT)
@@ -320,6 +347,12 @@ class UrllibPatchTest(unittest.TestCase):
         _, record = self._sent()
         self.assertEqual(record["body"], self.raw)
 
+    def test_查询串里带TokenFactory路径的地址不改写(self):
+        with urllib.request.build_opener(_NoRedirect).open(self._request("/v1/chat/completions?next=/radeon/api/v1"), timeout=5):
+            pass
+        _, record = self._sent()
+        self.assertEqual(record["body"], self.raw)
+
     @unittest.skipUnless(CH02_CLIENT.is_file(), "没有第 2 章旅行助手代码")
     def test_第2章旅行助手的客户端也被改写(self):
         # 第 2～4 章的 harness 把回复里的 reasoning_content 原样放回下一轮，
@@ -340,40 +373,106 @@ class UrllibPatchTest(unittest.TestCase):
         self.assertIs(sent["chat_template_kwargs"]["enable_thinking"], False)
 
 
+TF_BASE = "https://developer.amd.com.cn/radeon/api/v1"
+
+try:
+    import httpx  # 可选：装了 httpx 时再用真实的 httpx 验证一遍
+except ImportError:
+    httpx = None
+
+
+def fake_httpx(base_url: str, merge=None) -> types.ModuleType:
+    """和 httpx.Client / AsyncClient 签名相同的假类；每次新建，避免和别的用例共用打过补丁的类。"""
+
+    class Client:
+        def __init__(self):
+            self.base_url = base_url
+
+        def request(self, method, url, *args, **kwargs):
+            return kwargs
+
+    class AsyncClient(Client):
+        async def request(self, method, url, *args, **kwargs):
+            return kwargs
+
+    if merge is not None:
+        Client._merge_url = merge
+    module = types.ModuleType("fake_httpx")
+    module.Client, module.AsyncClient = Client, AsyncClient
+    patch._patch_httpx(module)
+    return module
+
+
 class HttpxPatchTest(unittest.TestCase):
-    """不装 httpx：用同样签名的假 Client 验证 _patch_httpx 也会带上请求地址做改写。"""
+    """用同样签名的假 Client 验证 _patch_httpx 按 httpx 的拼法算出目标地址再改写；装了 httpx 时再用真的验证。"""
 
     def setUp(self):
         ctx = without_keep_env()
         ctx.start()
         self.addCleanup(ctx.stop)
 
+    def assert_rewritten(self, body: dict) -> None:
+        self.assertNotIn("reasoning_content", body["messages"][2])
+        self.assertIs(body["chat_template_kwargs"]["enable_thinking"], False)
+
     def test_同步和异步Client都被改写(self):
-        class Client:
-            base_url = None
-
-            def request(self, method, url, *args, **kwargs):
-                return kwargs
-
-        class AsyncClient:
-            base_url = None
-
-            async def request(self, method, url, *args, **kwargs):
-                return kwargs
-
-        fake = types.ModuleType("fake_httpx")
-        fake.Client, fake.AsyncClient = Client, AsyncClient
-        patch._patch_httpx(fake)
-
-        sent = Client().request("POST", TF_CHAT, json=tool_loop_payload())
-        self.assertNotIn("reasoning_content", sent["json"]["messages"][2])
-        self.assertIs(sent["json"]["chat_template_kwargs"]["enable_thinking"], False)
-
-        sent = asyncio.run(AsyncClient().request("POST", TF_CHAT, content=json.dumps(tool_loop_payload()).encode()))
-        self.assertNotIn("reasoning_content", json.loads(sent["content"])["messages"][2])
-
+        fake = fake_httpx("")
+        self.assert_rewritten(fake.Client().request("POST", TF_CHAT, json=tool_loop_payload())["json"])
+        sent = asyncio.run(fake.AsyncClient().request("POST", TF_CHAT, content=json.dumps(tool_loop_payload()).encode()))
+        self.assert_rewritten(json.loads(sent["content"]))
         other = tool_loop_payload()
-        self.assertIs(Client().request("POST", "https://api.example.com/v1/chat/completions", json=other)["json"], other)
+        self.assertIs(fake.Client().request("POST", "https://api.example.com/v1/chat/completions", json=other)["json"], other)
+
+    def test_相对地址按httpx的拼法接在base_url后面(self):
+        # httpx 把相对路径接在 base_url 后面（不是 URL join）：
+        # Client(base_url=".../radeon/api/v1").post("/chat/completions") 实际发往 .../radeon/api/v1/chat/completions
+        for base in (TF_BASE, TF_BASE + "/"):
+            for url in ("/chat/completions", "chat/completions"):
+                with self.subTest(base=base, url=url):
+                    fake = fake_httpx(base)
+                    self.assert_rewritten(fake.Client().request("POST", url, json=tool_loop_payload())["json"])
+                    sent = asyncio.run(fake.AsyncClient().request("POST", url, json=tool_loop_payload()))
+                    self.assert_rewritten(sent["json"])
+        other = tool_loop_payload()
+        fake = fake_httpx("https://api.example.com/v1")
+        self.assertIs(fake.Client().request("POST", "/chat/completions", json=other)["json"], other)
+        self.assertEqual(patch._httpx_target(fake.Client(), "/chat/completions"), "https://api.example.com/v1/chat/completions")
+
+    def test_优先用httpx自己的merge_url(self):
+        seen = []
+
+        def merge(self, url):
+            seen.append(url)
+            return TF_CHAT
+
+        fake = fake_httpx("https://api.example.com/v1", merge)
+        self.assert_rewritten(fake.Client().request("POST", "/anything", json=tool_loop_payload())["json"])
+        self.assertEqual(seen, ["/anything"])
+
+    @unittest.skipUnless(httpx is not None, "没装 httpx")
+    def test_真实httpx按base_url发往TokenFactory时被改写(self):
+        patch._patch_httpx(httpx)
+        captured = []
+
+        def handler(request):
+            captured.append((str(request.url), json.loads(request.content)))
+            return httpx.Response(200, json={"ok": True})
+
+        with httpx.Client(base_url=TF_BASE, transport=httpx.MockTransport(handler)) as client:
+            client.post("/chat/completions", json=tool_loop_payload())
+
+        async def run_async():
+            async with httpx.AsyncClient(base_url=TF_BASE, transport=httpx.MockTransport(handler)) as client:
+                await client.post("chat/completions", json=tool_loop_payload())
+
+        asyncio.run(run_async())
+        with httpx.Client(base_url="https://api.example.com/v1", transport=httpx.MockTransport(handler)) as client:
+            client.post("/chat/completions", json=tool_loop_payload())
+
+        self.assertEqual([url for url, _ in captured], [TF_CHAT, TF_CHAT, "https://api.example.com/v1/chat/completions"])
+        self.assert_rewritten(captured[0][1])
+        self.assert_rewritten(captured[1][1])
+        self.assertIn("reasoning_content", captured[2][1]["messages"][2])
 
 
 # —— H3：radeon_tunnel_proxy ——
@@ -433,6 +532,9 @@ class _FakeAppHandler(BaseHTTPRequestHandler):
                 self._send(200, data, "video/mp4", [("Accept-Ranges", "bytes")])
         elif self.path == "/redirect":
             self._send(307, b"", extra=[("Location", f"http://{self.local}/whoami?x=1#top")])
+        elif self.path == "/early-hints":
+            self.wfile.write(b"HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\n")
+            self._send(200, b"final")
         elif self.path == "/close-delimited":
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
@@ -585,6 +687,24 @@ class TunnelProxyTest(unittest.TestCase):
         self.assertIn(b" 200 ", head.split(b"\r\n")[0])
         self.assertEqual(json.loads(body)["path"], "/whoami?q=1")
 
+    def test_分块长度为负数时报格式错误不会一直读(self):
+        with socket.create_connection(("127.0.0.1", self.proxy.port), timeout=5) as s:
+            s.sendall(
+                f"POST /echo HTTP/1.1\r\nHost: {PUBLIC_HOST}\r\nTransfer-Encoding: chunked\r\n"
+                "Content-Type: text/plain\r\nConnection: close\r\n\r\n-1\r\n".encode()
+            )
+            data = b""
+            while chunk := s.recv(65536):
+                data += chunk
+        status_line = data.split(b"\r\n", 1)[0]
+        self.assertIn(b" 400 ", status_line)
+        self.assertIn("分块请求格式不对".encode(), data)
+
+    def test_应用发1xx中间响应时回502(self):
+        response, body = self._get("/early-hints")
+        self.assertEqual(response.status, 502)
+        self.assertIn(b"103", body)
+
     def test_应用没启动时返回502(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -734,24 +854,64 @@ class TunnelArgumentTest(unittest.TestCase):
             radeon_setup.setup_tunnel(18770, proxy_port=28770)
 
     def test_默认代理端口是应用端口加10000(self):
-        port = _free_port()
-        if port + 10000 < 65536 and radeon_setup._port_is_free(port + 10000):
-            self.assertEqual(radeon_setup._default_proxy_port(port), port + 10000)
-        self.assertNotEqual(radeon_setup._default_proxy_port(60000), 70000)
+        app_port = next((p for p in range(20000, 25000) if radeon_setup._port_is_free(p + 10000)), None)
+        if app_port is None:
+            self.skipTest("20000～25000 加 10000 后都被占用")
+        self.assertEqual(radeon_setup._default_proxy_port(app_port), app_port + 10000)
+
+    def test_默认端口不可用时回退到空闲端口(self):
+        # 加 10000 超出范围
+        for app_port in (55536, 60000, 65535):
+            with self.subTest(app_port=app_port):
+                port = radeon_setup._default_proxy_port(app_port)
+                self.assertTrue(1 <= port <= 65535)
+                self.assertTrue(radeon_setup._port_is_free(port))
+        # 加 10000 那个端口有程序在监听（自己挑一个空闲端口占住；系统分配的端口在 Windows 上可能小于 10000）
+        taken = next((p for p in range(30000, 40000) if radeon_setup._port_is_free(p)), None)
+        if taken is None:
+            self.skipTest("30000～40000 都被占用")
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", taken))
+            busy.listen()
+            port = radeon_setup._default_proxy_port(taken - 10000)
+            self.assertNotEqual(port, taken)
+            self.assertTrue(1 <= port <= 65535)
+            self.assertTrue(radeon_setup._port_is_free(port))
 
 
-@unittest.skipUnless(Path("/proc/self/cmdline").is_file(), "后台代理的启停按 /proc 确认进程，只在 Linux 上测")
-class TunnelProxyLifecycleTest(unittest.TestCase):
+LINUX_ONLY = unittest.skipUnless(
+    Path("/proc/self/cmdline").is_file() and shutil.which("sh"), "后台代理的启停按 /proc 确认进程，只在 Linux 上测"
+)
+
+# 假 rc-tunnel：把每次调用记进 calls.log；expose 在已有隧道时照真 rc-tunnel 的样子报错退出，
+# 否则记下端口、马上返回（真的 rc-tunnel 会自己转后台）；stop 清掉记录。
+FAKE_RC_TUNNEL = """#!/bin/sh
+dir=$(dirname "$0")
+echo "$*" >> "$dir/calls.log"
+case "$1" in
+  expose)
+    if [ -f "$dir/running" ]; then echo "a tunnel process is already running; run rc-tunnel stop first"; exit 1; fi
+    echo "$3" > "$dir/running"; echo "Public URL: https://rc-fake.radeon.example";;
+  stop) rm -f "$dir/running";;
+esac
+exit 0
+"""
+
+
+class _ProxyStateCase(unittest.TestCase):
+    """后台代理相关用例的共用准备：临时数据目录、假应用。本身没有用例。"""
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = mock.patch.dict(os.environ, {"HOW_AGENTIC_DATA": tmp.name})
+        self.tmp = Path(tmp.name)
+        env = mock.patch.dict(os.environ, {"HOW_AGENTIC_DATA": str(self.tmp / "data")})
         env.start()
         self.addCleanup(env.stop)
         self.addCleanup(radeon_setup.stop_tunnel_proxy, True)
         self.app = start_server(_FakeAppHandler, first_sent=threading.Event(), release=threading.Event())
         self.addCleanup(self.app.close)
-        self.state_file = Path(tmp.name) / "tunnel" / "proxy.json"
+        self.state_file = self.tmp / "data" / "tunnel" / "proxy.json"
 
     def _get_via(self, port: int) -> int:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -763,24 +923,41 @@ class TunnelProxyLifecycleTest(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_后台启动替换和停止(self):
-        first_port = radeon_setup.start_tunnel_proxy(self.app.port, _free_port())
-        first = json.loads(self.state_file.read_text(encoding="utf-8"))
-        self.assertEqual(self._get_via(first_port), 200)
-        self.assertTrue(radeon_setup._is_tunnel_proxy_process(first["pid"]))
+    def _state(self) -> dict:
+        return json.loads(self.state_file.read_text(encoding="utf-8"))
 
-        # 再开一次会先停掉上一次的代理
-        second_port = radeon_setup.start_tunnel_proxy(self.app.port)
-        second = json.loads(self.state_file.read_text(encoding="utf-8"))
-        self.assertNotEqual(first["pid"], second["pid"])
-        self.assertFalse(radeon_setup._is_tunnel_proxy_process(first["pid"]))
-        self.assertEqual(self._get_via(second_port), 200)
+
+
+@LINUX_ONLY
+class TunnelProxyLifecycleTest(_ProxyStateCase):
+    def test_后台启动和停止(self):
+        port = radeon_setup.start_tunnel_proxy(self.app.port, _free_port())
+        state = self._state()
+        self.assertEqual(self._get_via(port), 200)
+        self.assertTrue(radeon_setup._is_tunnel_proxy_process(state["pid"]))
 
         self.assertTrue(radeon_setup.stop_tunnel_proxy())
         self.assertFalse(self.state_file.exists())
-        self.assertFalse(radeon_setup._is_tunnel_proxy_process(second["pid"]))
-        self.assertFalse(radeon_setup._port_accepts(second_port))
+        self.assertFalse(radeon_setup._is_tunnel_proxy_process(state["pid"]))
+        self.assertFalse(radeon_setup._port_accepts(port))
         self.assertFalse(radeon_setup.stop_tunnel_proxy(quiet=True))
+
+    def test_已有代理在运行时再开直接报错且不动它(self):
+        port = radeon_setup.start_tunnel_proxy(self.app.port, _free_port())
+        first = self._state()
+        with self.assertRaises(RuntimeError) as ctx:
+            radeon_setup.start_tunnel_proxy(self.app.port)
+        self.assertIn("tunnel --stop", str(ctx.exception))
+        self.assertEqual(self._state(), first)
+        self.assertTrue(radeon_setup._is_tunnel_proxy_process(first["pid"]))
+        self.assertEqual(self._get_via(port), 200)
+
+    def test_状态文件里的代理已经不在时清理后照常启动(self):
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps({"pid": os.getpid(), "app_port": 1, "proxy_port": 2}), encoding="utf-8")
+        port = radeon_setup.start_tunnel_proxy(self.app.port, _free_port())
+        self.assertNotEqual(self._state()["pid"], os.getpid())
+        self.assertEqual(self._get_via(port), 200)
 
     def test_状态文件里的PID不是代理时不杀(self):
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
@@ -794,6 +971,91 @@ class TunnelProxyLifecycleTest(unittest.TestCase):
             busy.listen()
             with self.assertRaises(ValueError):
                 radeon_setup.start_tunnel_proxy(self.app.port, busy.getsockname()[1])
+        self.assertFalse(self.state_file.exists())
+
+
+@LINUX_ONLY
+class SetupTunnelTest(_ProxyStateCase):
+    """走 setup_tunnel 的完整流程：rc-tunnel 换成临时目录里的假脚本，Path.home() 指过去。"""
+
+    def setUp(self):
+        super().setUp()
+        home = self.tmp / "home"
+        self.bin_dir = home / ".local" / "bin"
+        self.bin_dir.mkdir(parents=True)
+        rc = self.bin_dir / "rc-tunnel"
+        rc.write_text(FAKE_RC_TUNNEL, encoding="utf-8")
+        rc.chmod(0o755)
+        for ctx in (mock.patch.object(radeon_setup.Path, "home", return_value=home), mock.patch.dict(os.environ)):
+            ctx.start()
+            self.addCleanup(ctx.stop)
+
+    def _calls(self) -> list[str]:
+        log = self.bin_dir / "calls.log"
+        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def test_as_local开隧道暴露代理端口_stop同时停掉(self):
+        proxy_port = _free_port()
+        self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 0)
+        self.assertEqual(self._calls(), [f"expose --port {proxy_port}"])
+        self.assertEqual(self._get_via(proxy_port), 200)
+
+        self.assertEqual(radeon_setup.setup_tunnel(None, stop=True), 0)
+        self.assertEqual(self._calls()[-1], "stop")
+        self.assertFalse(self.state_file.exists())
+        self.assertFalse(radeon_setup._port_accepts(proxy_port))
+
+    def test_已有as_local隧道时再开直接报错_不动现有隧道和代理(self):
+        proxy_port = _free_port()
+        radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port)
+        with self.assertRaises(RuntimeError) as ctx:
+            radeon_setup.setup_tunnel(self.app.port, as_local=True)
+        self.assertIn("tunnel --stop", str(ctx.exception))
+        self.assertEqual(self._calls(), [f"expose --port {proxy_port}"])
+        self.assertEqual((self.bin_dir / "running").read_text().strip(), str(proxy_port))
+        self.assertEqual(self._get_via(proxy_port), 200)
+
+    def test_expose失败时收回刚起的代理(self):
+        # 隧道已经被别的端口占着（例如手动开的 rc-tunnel），expose 报 already running
+        (self.bin_dir / "running").write_text("8765", encoding="utf-8")
+        proxy_port = _free_port()
+        self.assertEqual(radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port), 1)
+        self.assertEqual(self._calls(), [f"expose --port {proxy_port}"])
+        self.assertFalse(self.state_file.exists())
+        self.assertFalse(radeon_setup._port_accepts(proxy_port))
+        self.assertEqual((self.bin_dir / "running").read_text().strip(), "8765")
+
+    def test_expose时按CtrlC收回刚起的代理(self):
+        proxy_port = _free_port()
+        real_call = subprocess.call
+
+        def interrupted(cmd, *args, **kwargs):
+            if "expose" in cmd:
+                raise KeyboardInterrupt
+            return real_call(cmd, *args, **kwargs)
+
+        with mock.patch.object(radeon_setup.subprocess, "call", side_effect=interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                radeon_setup.setup_tunnel(self.app.port, as_local=True, proxy_port=proxy_port)
+        self.assertFalse(self.state_file.exists())
+        self.assertFalse(radeon_setup._port_accepts(proxy_port))
+
+    def test_等代理就绪时按CtrlC也会收回(self):
+        proxy_port = _free_port()
+        real_accepts = radeon_setup._port_accepts
+
+        def interrupted(port):
+            if port == proxy_port:
+                # 这时状态文件应该已经记下了 PID
+                self.assertTrue(self.state_file.exists())
+                raise KeyboardInterrupt
+            return real_accepts(port)
+
+        with mock.patch.object(radeon_setup, "_port_accepts", side_effect=interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                radeon_setup.start_tunnel_proxy(self.app.port, proxy_port)
+        self.assertFalse(self.state_file.exists())
+        self.assertFalse(real_accepts(proxy_port))
 
 
 if __name__ == "__main__":

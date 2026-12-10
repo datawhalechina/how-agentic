@@ -160,10 +160,10 @@ export RADEON_API_KEY="rc-你的密钥"
 python3 deployment/amd/radeon_setup.py configure-token-factory --from-env --model Qwen4-35B-A3B
 ```
 
-经 `radeon_setup.py run` 启动的程序会自动套用 `rocm_runtime_patch.py`，对发往 Token Factory 的请求做两处兼容：
+经 `radeon_setup.py run` 启动的程序会自动加载 `rocm_runtime_patch.py`。它只处理经 `urllib`（`urlopen`、`build_opener(...).open(...)`，即 `OpenerDirector.open`）和 `httpx` 的 `Client.request`（含 `.post()` 等）发往 Token Factory 的请求；第 5 章 5-1、5-4 走 OpenAI SDK（httpx 的 `Client.send`），第 6 章 6-1～6-4 的 `shared/transport.py` 用 `http.client` 直连，都不在补丁范围内。补丁做两处兼容：
 
 - **去掉值为 `null` 的推理字段**：Token Factory 的回复带 `"reasoning_content": null`，智能体把回复原样放回对话再请求时会被拒收（HTTP 400 `ZodError`），补丁在发出前去掉 assistant 消息里值为 `null` 的 `reasoning_content`、`reasoning`。
-- **默认关闭思考**：`Qwen4-35B-A3B` 默认开启思考，第 1 章写最终答案会超过程序 45 秒的读超时。没有显式设置思考开关的 chat 请求，补丁默认加上 `chat_template_kwargs: {"enable_thinking": false}`；代码里已经写了开关的请求照原样处理。想保留模型默认的思考，启动时加环境变量 `HOW_AGENTIC_TF_KEEP_THINKING=1`，例如 `HOW_AGENTIC_TF_KEEP_THINKING=1 python3 deployment/amd/radeon_setup.py run --api feya -- python app.py`（Feya 设置里取消「关闭深度思考」时不会发送开关，同样要加这个变量才会开启思考）。
+- **默认关闭思考**：`Qwen4-35B-A3B` 默认开启思考，第 1 章写最终答案会超过程序 45 秒的读超时。没有显式设置思考开关的 chat 请求，补丁默认加上 `chat_template_kwargs: {"enable_thinking": false}`；代码里已经写了开关的请求照原样处理。想保留模型默认的思考，启动时加环境变量 `HOW_AGENTIC_TF_KEEP_THINKING=1`，例如 `HOW_AGENTIC_TF_KEEP_THINKING=1 python3 deployment/amd/radeon_setup.py run --api feya -- python app.py`（Feya 设置里取消「关闭深度思考」时不会发送开关，同样要加这个变量才会开启思考）。对比思考条件的实验也要加这个变量，例如第 5 章 A-MEM 扩展的 `json_output_adapter`（模型默认）和 `nonthinking_adapter`（显式关思考）两组：不加的话，在 Token Factory 上两组都会被关掉思考，对比就没有意义。
 
 ### 2. 高阶无速率限制推理：切换部署类型为「模型 API」
 

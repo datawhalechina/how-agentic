@@ -687,13 +687,37 @@ def stop_tunnel_proxy(quiet: bool = False) -> bool:
     return stopped
 
 
+def _running_proxy_state() -> dict | None:
+    """状态文件里记的代理还在运行就返回状态；记的代理已经不在了，顺手清掉状态文件。"""
+    state_file = _tunnel_state_dir() / "proxy.json"
+    if not state_file.is_file():
+        return None
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    pid = state.get("pid") if isinstance(state, dict) else None
+    if isinstance(pid, int) and _is_tunnel_proxy_process(pid):
+        return state
+    state_file.unlink(missing_ok=True)
+    return None
+
+
 def start_tunnel_proxy(app_port: int, proxy_port: int | None = None) -> int:
-    """在后台起本机代理（脱离当前终端，关掉终端也照常运行），返回代理端口。"""
+    """在后台起本机代理（脱离当前终端，关掉终端也照常运行），返回代理端口。
+
+    已有 --as-local 代理在运行时直接报错，不动它：同一时间只能开一个隧道，旧隧道多半还指着
+    这个代理，先停掉代理再让 rc-tunnel 报 already running，会把正在用的隧道弄成没人接的空端口。
+    """
     if not 0 < app_port < 65536:
         raise ValueError(f"应用端口无效：{app_port}")
-    # 同一时间只能开一个隧道，上一次 --as-local 留下的代理一并换掉。
-    if stop_tunnel_proxy(quiet=True):
-        print("（上面停掉的是上一次 --as-local 留下的代理。）", flush=True)
+    running = _running_proxy_state()
+    if running is not None:
+        raise RuntimeError(
+            f"已有 --as-local 代理在运行（127.0.0.1:{running.get('proxy_port')} -> "
+            f"127.0.0.1:{running.get('app_port')}，PID {running.get('pid')}）。"
+            "先执行 python3 deployment/amd/radeon_setup.py tunnel --stop 再开新的隧道。"
+        )
     if proxy_port is None:
         proxy_port = _default_proxy_port(app_port)
     if not 0 < proxy_port < 65536 or proxy_port == app_port:
@@ -705,6 +729,7 @@ def start_tunnel_proxy(app_port: int, proxy_port: int | None = None) -> int:
 
     state_dir = _tunnel_state_dir()
     state_dir.mkdir(parents=True, exist_ok=True)
+    state_file = state_dir / "proxy.json"
     log_path = state_dir / "proxy.log"
     with log_path.open("ab") as log:
         proc = subprocess.Popen(
@@ -714,18 +739,27 @@ def start_tunnel_proxy(app_port: int, proxy_port: int | None = None) -> int:
             stderr=log,
             start_new_session=True,
         )
-    deadline = time.monotonic() + 10
-    while not _port_accepts(proxy_port):
-        if proc.poll() is not None or time.monotonic() > deadline:
-            if proc.poll() is None:
-                proc.kill()
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-1000:]
-            raise RuntimeError(f"本机代理没能启动（日志 {log_path}）：\n{tail}")
-        time.sleep(0.1)
-    (state_dir / "proxy.json").write_text(
-        json.dumps({"pid": proc.pid, "app_port": app_port, "proxy_port": proxy_port, "log": str(log_path)}),
-        encoding="utf-8",
-    )
+    try:
+        # 一起来就记下 PID：等它就绪的这几秒里被 Ctrl+C 打断，也不会留下 tunnel --stop 找不到的代理。
+        state_file.write_text(
+            json.dumps({"pid": proc.pid, "app_port": app_port, "proxy_port": proxy_port, "log": str(log_path)}),
+            encoding="utf-8",
+        )
+        deadline = time.monotonic() + 10
+        while not _port_accepts(proxy_port):
+            if proc.poll() is not None or time.monotonic() > deadline:
+                tail = log_path.read_text(encoding="utf-8", errors="replace")[-1000:]
+                raise RuntimeError(f"本机代理没能启动（日志 {log_path}）：\n{tail}")
+            time.sleep(0.1)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+        state_file.unlink(missing_ok=True)
+        raise
     print(
         f"本机代理已在后台运行：127.0.0.1:{proxy_port} -> 127.0.0.1:{app_port}"
         f"（Host、Origin 改成本机地址后转发；PID {proc.pid}，日志 {log_path}）",
@@ -971,3 +1005,6 @@ if __name__ == "__main__":
     except (ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
         print(f"执行未完成：{exc}", file=sys.stderr)
         raise SystemExit(1)
+    except KeyboardInterrupt:
+        print("\n已取消。", file=sys.stderr)
+        raise SystemExit(130)

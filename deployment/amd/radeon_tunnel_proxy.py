@@ -17,7 +17,8 @@ rc-tunnel 暴露的是代理的端口。应用自己的检查照旧生效，只�
 - 响应边收边发：有 Content-Length 的按长度转发，没有的（分块、流式输出）改成分块编码逐块转发，
   不会等整个响应读完；``Range`` / 206（``<video>`` 拖动进度条）原样透传。
 - 应用返回指向本机地址的 ``Location`` 时改成相对地址，免得浏览器被重定向到 127.0.0.1。
-- 不支持 WebSocket 等协议升级（两个项目的前端只用 fetch 轮询和 ``<video>``）。
+- 不支持 WebSocket 等协议升级（回 501；两个项目的前端只用 fetch 轮询和 ``<video>``），
+  应用发 103 Early Hints 之类的 1xx 中间响应时回 502。
 
 一般不直接运行，由 ``python3 deployment/amd/radeon_setup.py tunnel <端口> --as-local`` 在后台启动。
 """
@@ -161,6 +162,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                 size = int(line.split(b";", 1)[0].strip(), 16)
             except ValueError:
                 raise ValueError("分块请求格式不对") from None
+            if size < 0:
+                # int() 认 "-1" 这种写法；负数会绕过下面的上限，rfile.read(-1) 还会一直读到断开。
+                raise ValueError("分块请求格式不对")
             if size == 0:
                 # 读掉可能有的 trailer，直到空行。
                 while self.rfile.readline(1024) not in (b"\r\n", b"\n", b""):
@@ -192,6 +196,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     raise ValueError("Content-Length 无效")
         except ValueError as exc:
             self._reply_error(400, str(exc))
+            # 正文格式不对，后面的字节已经对不上请求边界，这条连接不能再复用。
+            self.close_connection = True
             return
 
         conn = http.client.HTTPConnection(TARGET_HOST, self.server.target_port, timeout=_UPSTREAM_TIMEOUT)
@@ -234,7 +240,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
     def _relay(self, response: http.client.HTTPResponse) -> None:
         status = response.status
-        no_body = self.command == "HEAD" or status in (204, 304) or 100 <= status < 200
+        if 100 <= status < 200:
+            # http.client 只会跳过 100 Continue；应用发 103 Early Hints 之类的中间响应时，
+            # 它会被当成最终响应返回，真正的响应留在连接里读不到。这里不去猜，直接回 502
+            # （两个网页项目都不发 1xx；协议升级的请求在前面已经回了 501）。
+            self.log_error("应用返回了中间响应 %d，本机代理不支持", status)
+            self._reply_error(502, f"本机应用返回了中间响应 {status}，本机代理不支持转发 1xx 响应。")
+            return
+        no_body = self.command == "HEAD" or status in (204, 304)
         upstream_chunked = response.chunked
         dropped = _HOP_BY_HOP | _connection_tokens(response.getheader("Connection"))
         has_length = False
@@ -321,12 +334,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"本机代理已启动：http://{LISTEN_HOST}:{port} -> http://{server.local}", flush=True)
     try:
         server.serve_forever()
-    except KeyboardInterrupt:
-        pass
     finally:
         server.server_close()
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
