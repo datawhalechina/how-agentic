@@ -57,6 +57,7 @@ async def assemble(config, output, search_client=None, memory_review=None):
         register_memory(registry, config["memory_path"], **config["scope"], at=config.get("memory_at"))
         system += "\n记忆仅在当前用户和行程范围内适用。本轮明确要求优先，旧文件中的偏好不能覆盖最新确认值。当前状态中 value 为 null 表示用户已撤回旧偏好，不得继续从旧消息恢复该限制；需要时询问用户。持久保存由用户入口完成。"
         system += "当前状态中的已保存偏好来自先前确认，不能说成本轮刚确认；来源不明确时调用 read_memory 核对。"
+        system += "当前状态中 origin 为 current_session 表示当前会话内、未持久保存的约束，可能来自本轮输入或配置默认值，revision 为 null；origin 为 saved_memory 且 revision 为数字表示先前确认的持久偏好。"
         if memory_review is not None:
             memory_review.register(registry)
             system += "\n当本轮用户陈述或修改适用于本行程的个人偏好时，用 propose_memory 提出候选并逐字引用原话。先处理用户问题，再简要说明等待确认；不得在确认之前声称保存成功。纯粹询问已有偏好无需再次提议。"
