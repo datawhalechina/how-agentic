@@ -19,6 +19,13 @@ TOOLS=[
  tool('check_page','用 Chromium 检查 output/index.html 是否可载入',{},[]),
  tool('check_delivery','自定义任务检查交付文件；网页示例检查载入，程序示例运行功能测试。文件存在不代表内容正确',{},[])]
 
+def _is_complete_tool_call(call):
+    return (isinstance(call,dict) and call.get('type')=='function'
+        and isinstance(call.get('id'),str) and bool(call['id'])
+        and isinstance(call.get('function'),dict)
+        and isinstance(call['function'].get('name'),str) and bool(call['function']['name'])
+        and isinstance(call['function'].get('arguments'),str) and bool(call['function']['arguments']))
+
 class Model:
     def __init__(self,base,model,key):
         from urllib.parse import urlsplit
@@ -56,12 +63,32 @@ class Model:
             raise RuntimeError('接口未返回有效 JSON；用量未知，请核对服务地址与接口协议') from None
         except Exception:
             raise RuntimeError('模型请求未取得完整响应；用量未知。请检查网络与服务配置后继续') from None
-        raw=data['choices'][0]['message']
-        message={'role':'assistant','content':raw.get('content') or ''}
-        if raw.get('tool_calls'):
-            message['tool_calls']=raw['tool_calls']
-        usage=data.get('usage') or {};known=isinstance(usage.get('total_tokens'),int)
-        return message,usage.get('total_tokens',0) if known else 0,known
+        try:
+            if not isinstance(data,dict):raise ValueError('response must be an object')
+            choices=data.get('choices')
+            if not isinstance(choices,list) or not choices:raise ValueError('choices must be a nonempty list')
+            choice=choices[0]
+            if not isinstance(choice,dict):raise ValueError('choice must be an object')
+            raw=choice.get('message')
+            if not isinstance(raw,dict):raise ValueError('message must be an object')
+            content=raw.get('content')
+            if content is not None and not isinstance(content,str):raise ValueError('content must be text or null')
+            usage=data.get('usage',{})
+            if not isinstance(usage,dict):raise ValueError('usage must be an object')
+            tokens=usage.get('total_tokens')
+            if 'total_tokens' in usage and type(tokens) is not int:raise ValueError('total_tokens must be an integer')
+        except (KeyError,IndexError,TypeError,AttributeError,ValueError):
+            raise RuntimeError('模型响应未正常完成，接口响应格式异常；用量未知，请核对服务地址与接口协议') from None
+        finish=choice.get('finish_reason');calls=raw.get('tool_calls')
+        if finish=='tool_calls':
+            if not isinstance(calls,list) or not calls or not all(_is_complete_tool_call(call) for call in calls):
+                raise RuntimeError('模型响应未正常完成，工具调用不完整；用量未知，请检查模型设置后继续') from None
+        elif finish!='stop':
+            raise RuntimeError('模型响应未正常完成，可能已被截断或过滤；用量未知，请检查模型设置后继续') from None
+        message={'role':'assistant','content':content or ''}
+        if finish=='tool_calls':message['tool_calls']=calls
+        known=type(tokens) is int
+        return message,tokens if known else 0,known
 
 class Harness:
     def __init__(self,store,runtime,max_calls=32):
