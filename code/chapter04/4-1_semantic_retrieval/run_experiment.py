@@ -18,6 +18,21 @@ LABELS = {"lexical": "关键词 · BM25", "dense": "语义 · Embedding",
           "hybrid": "融合 · RRF", "rerank": "重排 · Reranker"}
 
 
+def read_context(directory, hit, length):
+    """回读完整命中片段及前后各至多 250 个字符。"""
+    start = max(0, hit["start"] - 250)
+    end = min(length, hit["end"] + 250)
+    limit = 2000  # read_source 每次最多读取 2000 个字符。
+    parts = []
+    for offset in range(start, end, limit):
+        part = read_source(directory, hit["name"], hit["version"], offset, min(offset + limit, end))
+        if not part["ok"]:
+            raise ValueError("来源回读失败")
+        parts.append(part)
+    return {**parts[0], "end": end, "text": "".join(part["text"] for part in parts),
+            "partial": start > 0 or end < length}
+
+
 def render(output, records, modes, corpus, size, overlap):
     sections = []
     for record in records:
@@ -92,11 +107,7 @@ def main():
         for record in records:
             hits = search(output / "knowledge", record["query"], size=args.size, overlap=args.overlap, ranker=ranker)
             for hit in hits:
-                start = max(0, hit["start"] - 250)
-                end = min(len(corpus[hit["name"]]["text"]), hit["end"] + 250, start + 2000)
-                hit["source"] = read_source(output / "knowledge", hit["name"], hit["version"], start, end)
-                if not hit["source"]["ok"]:
-                    raise ValueError("来源回读失败")
+                hit["source"] = read_context(output / "knowledge", hit, len(corpus[hit["name"]]["text"]))
             record["rankings"][mode] = hits
         del ranker
     result = {"size":args.size,"overlap":args.overlap,"models":{"embedding":EMBEDDING,"reranker":RERANKER},"records":records}
