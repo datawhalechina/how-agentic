@@ -99,9 +99,12 @@ def refresh_evidence(messages, directory):
         if tool not in {"search_knowledge", "read_source", "read_archive"}:
             continue
         try:
-            result = json.loads(message["content"])
-            # read_archive 可能回读了此前的检索工具结果。
-            evidence = json.loads(result["text"]) if tool == "read_archive" else result
+            evidence = json.loads(message["content"])
+            # 长的归档回读结果也会再次归档。只展开 Archive.read 的成功回包，
+            # 不把 read_source 等工具的 text 正文继续当作工具结果解析。
+            while (tool == "read_archive" and isinstance(evidence, dict)
+                   and evidence.get("ok") is True and evidence.keys() == {"ok", "key", "text"}):
+                evidence = json.loads(evidence["text"])
         except (KeyError, TypeError, ValueError):
             continue
         if not isinstance(evidence, dict):

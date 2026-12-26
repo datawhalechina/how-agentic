@@ -54,6 +54,8 @@ uv run --locked --extra retrieval python run.py --knowledge --retrieval rerank -
 
 把你自己的 UTF-8 Markdown 文档放入 `my_knowledge` 即可直接接入检索。程序会保存文件名、正文哈希与字符区间，源文件改动后会拒绝依据旧版本继续回读。默认词项检索调用 [rank_bm25](https://github.com/dorianbrown/rank_bm25)，向量检索与重排调用 Sentence Transformers（模型仓库固定提交记录在 `retrieval.py` 中，也可在 `config.toml` 的 `[retrieval]` 段填入本地完整权重路径）。
 
+多轮追问时，长工具结果会被归档，回读结果也可能再次归档。修改或删除源文件后，`refresh_evidence` 会逐层核对归档中的检索命中和回读原文，在下一次模型输入中用 `source_changed` 提示重新检索。可对照 `requests.jsonl` 和保留原始记录的 `messages.json`，也可运行 `uv run --locked python -m unittest test_knowledge` 离线验证。
+
 ## 顺着代码阅读
 
 1. `knowledge.py`：完成来源读取、切分、词项排序、按位置回读与工具登记。
