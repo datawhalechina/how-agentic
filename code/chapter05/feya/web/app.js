@@ -37,7 +37,17 @@ function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className
 function button(text,cls,action){const n=el('button',cls,text);n.type='button';n.addEventListener('click',action);return n;}
 function toast(text){$('toast').textContent=text;$('toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),5500);}
 function errorText(value){return typeof value==='string'?value:(value?.message||JSON.stringify(value));}
-async function api(path,method='GET',body){const r=await fetch('/api/'+path,{method,headers:{'Authorization':'Bearer '+S.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});let d;try{d=await r.json();}catch{throw new Error('服务响应无法读取。');}if(!r.ok){if(r.status===401){$('gate').classList.remove('hidden');$('shell').classList.add('hidden');}throw new Error(errorText(d.detail||d));}return d;}
+async function api(path,method='GET',body){
+  const r=await fetch('/api/'+path,{method,headers:{'Authorization':'Bearer '+S.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+  let d;try{d=await r.json();}catch{throw new Error('服务响应无法读取。');}
+  if(!r.ok){
+    if(r.status===401){$('gate').classList.remove('hidden');$('shell').classList.add('hidden');}
+    const error=new Error(errorText(d.detail||d));
+    if(d.detail?.run_id)error.runId=d.detail.run_id;
+    throw error;
+  }
+  return d;
+}
 function busy(on,message='正在处理…'){S.busy=on;if(typeof syncVoiceButton==='function')syncVoiceButton();if(on)character('thinking','正在处理这次请求，等我一下。');else if($('companion').dataset.mood==='thinking')characterRest();['send','compareButton','testApi'].forEach(id=>$(id).disabled=on);$('chatStatus').textContent=on?message:'记忆可查看、可纠正。模型回复仍需要你的判断。';}
 function scopeName(scope){return scope==='global'?'日常 · 通用偏好':scope;}
 function dateText(value){return new Date(value).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});}
@@ -57,8 +67,52 @@ function editMemory(row){const root=el('form');const label=el('label','','更新
 function renderMemory(){const p=$('proposalArea');p.replaceChildren();if(S.data.proposals.length){const box=el('div','proposal-box');box.append(el('h3','',S.data.proposals.length+' 条新记忆，等你确认'));const grid=el('div','proposal-grid');S.data.proposals.forEach(r=>grid.append(card(r,true)));box.append(grid);p.append(box);}const list=$('memoryList');list.replaceChildren();if(!S.data.memories.length)list.append(el('div','empty-note',S.data.temporal_events?.length?'时间安排已保存在下方，查询时按日期选择适用版本。':'还没有正在使用的记忆。开始聊天，确认有用的记录，它们会出现在这里。'));S.data.memories.forEach(r=>list.append(card(r)));}
 function renderRuns(){const root=$('runsList');root.replaceChildren();S.data.runs.forEach(r=>{const n=el('div','run-row');n.append(el('span','kind',{chat:'对话',comparison:'比较',connection:'连接',temporal:'时间查询',writer_comparison:'整理模型比较'}[r.kind]||r.kind),el('span','',dateText(r.created)),el('span','muted',statusText(r.status)),button('查看过程 ↗','quiet',()=>inspect(r.id)));root.append(n);});}
 function traceSection(title){const n=el('section','trace-section');n.append(el('h3','',title));return n;}
-async function inspect(id){try{const r=await api('runs/'+id);S.lastRun=id;const root=$('inspectorContent');root.replaceChildren();root.append(el('p','small',dateText(r.created)+' · '+statusText(r.status)));const stats=traceSection('本次调用');stats.append(el('p','',`${r.usage.calls} 次调用 · ${r.usage.total_tokens.toLocaleString()} token`));if(r.usage.missing_usage)stats.append(el('p','small','部分调用未返回用量，合计不完整。'));root.append(stats);const answers=r.data.answers||[r.data.answer].filter(Boolean);answers.forEach(a=>{const section=traceSection(labels[a.mode]||'回答');if(a.error)section.append(el('p','',a.error));(a.memories||[]).forEach(m=>{const n=el('div','trace-item',m.title+'：'+m.value);n.append(el('small','',scopeName(m.scope)+' · '+(kinds[m.kind]||m.kind)));if(m.source_id)n.append(button('来源 ↗','quiet trace-link',()=>showSource(m.source_id,r.data.snapshot.scope)));section.append(n);});if(!(a.memories||[]).length)section.append(el('p','small',a.mode==='history'?'本组读取完整可用历史。':'本轮未取到长期记忆。'));(a.reads||[]).forEach(s=>section.append(el('div','trace-item','回查原话：'+s.text)));root.append(section);});if(r.data.memory_update){const sec=traceSection('这次整理的记忆');for(const p of r.data.memory_update.proposals)sec.append(el('div','trace-item',(p.status==='accepted'?'已保存':'待确认')+' · '+p.data.title+'：'+p.data.value));for(const p of r.data.memory_update.rejected)sec.append(el('div','trace-item','未写入 · '+p.reason));if(!r.data.memory_update.proposals.length&&!r.data.memory_update.rejected.length)sec.append(el('p','small','本轮没有新增候选。'));root.append(sec);}if(r.data.memory_error)root.append(el('p','quote',r.data.memory_error));if(r.data.error)root.append(el('p','quote',r.data.error));const exact=el('details');exact.append(el('summary','','查看模型输入与返回内容'));exact.append(el('pre','',JSON.stringify(r.calls,null,2)));root.append(exact);$('inspector').classList.remove('hidden');}catch(e){toast(e.message);}}
-async function sendChat(e){e.preventDefault();if(S.busy||!S.session)return;const text=$('chatInput').value.trim();if(!text)return;busy(true,'Feya 正在处理这条消息…');try{const r=await api('chat','POST',{session_id:S.session.id,text,mode:$('mode').value,remember:$('remember').checked,event_date:$('eventDate').value||null,temporal_key:$('temporalKey').value.trim()||null,effective_at:$('effectiveAt').value||null,known_at:$('knownAt').value||null,request_id:requestId()});$('chatInput').value='';$('eventDate').value='';await refresh();await selectSession(S.session.id);S.lastRun=r.run_id;characterResult(r);if(r.memory_error)toast('回复已完成；'+r.memory_error);else if(r.memory_update?.proposals.length)toast('本轮整理了 '+r.memory_update.proposals.length+' 条记忆，打开“记忆抽屉”查看。');if(!$('inspector').classList.contains('hidden'))await inspect(r.run_id);}catch(err){character('error','这次处理没完成，先看看错误提示。');toast(err.message);try{await refresh();await selectSession(S.session.id);}catch{}}finally{busy(false);}}
+function temporalDetails(data){
+  const q=data.snapshot.temporal_query,root=el('div','detail-text');
+  root.append(el('p','muted-line',scopeName(data.snapshot.scope)+' · '+q.key),
+              el('p','small','查询 '+q.effective_at+' 的安排，信息截至 '+q.known_at+'。'));
+  if(data.question)root.append(el('p','quote',data.question));
+  if(data.answer?.text)root.append(el('p','',data.answer.text));
+  return root;
+}
+async function inspect(id){try{const r=await api('runs/'+id);S.lastRun=id;const root=$('inspectorContent');root.replaceChildren();root.append(el('p','small',dateText(r.created)+' · '+statusText(r.status)));
+  if(r.data.snapshot?.temporal_query)root.append(temporalDetails(r.data));
+  const stats=traceSection('本次调用');stats.append(el('p','',`${r.usage.calls} 次调用 · ${r.usage.total_tokens.toLocaleString()} token`));if(r.usage.missing_usage)stats.append(el('p','small','部分调用未返回用量，合计不完整。'));root.append(stats);const answers=r.data.answers||[r.data.answer].filter(Boolean);answers.forEach(a=>{const section=traceSection(labels[a.mode]||'回答');if(a.error)section.append(el('p','',a.error));(a.memories||[]).forEach(m=>{const n=el('div','trace-item',m.title+'：'+m.value);n.append(el('small','',scopeName(m.scope)+' · '+(kinds[m.kind]||m.kind)));if(m.source_id)n.append(button('来源 ↗','quiet trace-link',()=>showSource(m.source_id,r.data.snapshot.scope)));section.append(n);});if(!(a.memories||[]).length)section.append(el('p','small',a.mode==='history'?'本组读取完整可用历史。':'本轮未取到长期记忆。'));(a.reads||[]).forEach(s=>section.append(el('div','trace-item','回查原话：'+s.text)));root.append(section);});if(r.data.memory_update){const sec=traceSection('这次整理的记忆');for(const p of r.data.memory_update.proposals)sec.append(el('div','trace-item',(p.status==='accepted'?'已保存':'待确认')+' · '+p.data.title+'：'+p.data.value));for(const p of r.data.memory_update.rejected)sec.append(el('div','trace-item','未写入 · '+p.reason));if(!r.data.memory_update.proposals.length&&!r.data.memory_update.rejected.length)sec.append(el('p','small','本轮没有新增候选。'));root.append(sec);}if(r.data.memory_error)root.append(el('p','quote',r.data.memory_error));if(r.data.error)root.append(el('p','quote',r.data.error));const exact=el('details');exact.append(el('summary','','查看模型输入与返回内容'));exact.append(el('pre','',JSON.stringify(r.calls,null,2)));root.append(exact);$('inspector').classList.remove('hidden');}catch(e){toast(e.message);}}
+async function sendChat(e){
+  e.preventDefault();
+  if(S.busy||!S.session)return;
+  const text=$('chatInput').value.trim();
+  if(!text)return;
+  busy(true,'Feya 正在处理这条消息…');
+  try{
+    const r=await api('chat','POST',{session_id:S.session.id,text,mode:$('mode').value,
+      remember:$('remember').checked,event_date:$('eventDate').value||null,
+      temporal_key:$('temporalKey').value.trim()||null,effective_at:$('effectiveAt').value||null,
+      known_at:$('knownAt').value||null,request_id:requestId()});
+    $('chatInput').value='';$('eventDate').value='';
+    await refresh();
+    if(r.snapshot?.temporal_query){
+      for(const id of ['temporalKey','effectiveAt','knownAt'])$(id).value='';
+      const root=temporalDetails(r);
+      root.append(button('查看本次记忆 ↗','secondary',()=>{$('detailDialog').close();inspect(r.run_id);}));
+      detail('时间查询结果',root);
+    }else{
+      await selectSession(S.session.id);
+    }
+    S.lastRun=r.run_id;
+    characterResult(r);
+    if(r.memory_error)toast('回复已完成；'+r.memory_error);
+    else if(r.memory_update?.proposals.length)toast('本轮整理了 '+r.memory_update.proposals.length+' 条记忆，打开“记忆抽屉”查看。');
+    if(!$('inspector').classList.contains('hidden'))await inspect(r.run_id);
+  }catch(err){
+    character('error','这次处理没完成，先看看错误提示。');toast(err.message);
+    if(err.runId){
+      S.lastRun=err.runId;
+      if(!$('inspector').classList.contains('hidden'))await inspect(err.runId);
+    }
+    try{await refresh();await selectSession(S.session.id);}catch{}
+  }finally{busy(false);}
+}
 async function compare(e){e.preventDefault();if(S.busy||!S.session)return;busy(true,'正在用相同材料比较三种回答方式…');$('comparison').replaceChildren(el('p','muted','正在生成三个回答，过程中不会写入新记忆。'));try{const r=await api('compare','POST',{session_id:S.session.id,text:$('compareInput').value,remember:false,request_id:requestId()});await refresh();const full=await api('runs/'+r.run_id);const root=$('comparison');root.replaceChildren();r.answers.forEach(a=>{const n=el('article','comparison-card');n.append(el('h3','',labels[a.mode]),el('p','',a.text||a.error));const calls=full.calls.filter(c=>c.label==='answer:'+a.mode);const tokens=calls.reduce((s,c)=>s+(c.response.usage?.total_tokens||0),0);n.append(el('div','usage',`${calls.length} 次调用 · ${tokens.toLocaleString()} token · ${(a.reads||[]).length} 次原文读取`));root.append(n);});root.append(button('查看使用的记忆与处理过程 ↗','quiet',()=>inspect(r.run_id)));S.lastRun=r.run_id;}catch(err){$('comparison').replaceChildren(el('p','quote',err.message));}finally{busy(false);}}
 document.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>page(b.dataset.page)));
 $('unlockForm').addEventListener('submit',e=>{e.preventDefault();S.token=$('access').value.trim();unlock();});

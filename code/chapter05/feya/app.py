@@ -193,16 +193,21 @@ def create_app(data_dir=None, access_token=None, provider_factory=Provider):
             elif body.effective_at or body.known_at:
                 raise ValueError('时间查询需要指定安排标识与两个日期')
             snapshot=e.snapshot(s['scope'],body.text,temporal_query)
-            recent=store.messages(body.session_id)
-            rid=store.start_run('chat',body.session_id,{'snapshot':snapshot,'question':body.text,'mode':body.mode,'style':body.style},body.request_id)
-            source=store.add_message(body.session_id,'user',body.text,event_time)
-            result={'snapshot':snapshot,'question':body.text,'source':source,'mode':body.mode,'style':body.style}
+            recent=[] if temporal_query else store.messages(body.session_id)
+            result={'snapshot':snapshot,'question':body.text,'mode':body.mode,'style':body.style}
+            rid=store.start_run('temporal' if temporal_query else 'chat',body.session_id,result,body.request_id)
+            # Historical questions belong to the run, never to future chat or writer inputs.
+            if temporal_query:
+                result.update(read_only=True,source=None,assistant_message_id=None)
+            else:
+                result['source']=store.add_message(body.session_id,'user',body.text,event_time)
             try:
                 result['answer']=e.respond(rid,body.text,snapshot,body.mode,recent,style=body.style)
-                assistant=store.add_message(body.session_id,'assistant',result['answer']['text'])
-                result['assistant_message_id']=assistant['id']
+                if not temporal_query:
+                    assistant=store.add_message(body.session_id,'assistant',result['answer']['text'])
+                    result['assistant_message_id']=assistant['id']
                 if body.remember and not temporal_query:
-                    try:result['memory_update']=e.extract(rid,source,s['scope'],config()['auto_save'])
+                    try:result['memory_update']=e.extract(rid,result['source'],s['scope'],config()['auto_save'])
                     except (ModelError,ValueError,TypeError,KeyError) as exc:
                         result['memory_error']=str(exc) if isinstance(exc,ModelError) else '记忆候选格式检查未通过，本轮未完成整理。'
                 store.finish(rid,result,'partial' if result.get('memory_error') else 'completed')
