@@ -12,6 +12,10 @@ uv run --locked --project ../travel_assistant --extra mcp python run_experiment.
 
 运行结束后，打开终端提示的 `experience.html`。页面前三项记录了共同起点阶段每轮实际保存的行程，后两项并排展示两种输入预算下的最终修改结果。所有地图路线均来自实时查询，回复均由真实模型生成。
 
+每轮都要核对本轮最后一次 `save_plan` 是否成功、随后是否通过 `read_plan` 读回同一版本，以及文件内容是否仍与回读结果一致。保存工具返回所写入字节的版本，重新保存完全相同的正文也能通过核对。两个预算组都从已核对的第三轮快照开始。上一轮的文件、保存前的读取或模型回复中的“已保存”都不能单独证明本轮完成。
+
+如果前三轮中有一轮未完成，实验会停在该轮，不生成该轮快照，也不开始预算对照。如果只有一个预算组未完成，另一组仍会运行并保留结果。请在 `experience.html` 或 `comparison.json` 的 `details.error` 中查看原因。未完成组目录下可能仍有起始行程或未核对的新文件，不能把它当作本组成果。
+
 ## 先检查行程，再看输入
 
 核查结果时，先看最终行程是否同时保留了“3 公里步行上限”“16:00 前返回龙翔桥”以及调整后的真实路线依据。当要求无法同时满足时，助手应如实说明冲突或缺失项，而不能笼统回复“已符合要求”。
@@ -31,6 +35,8 @@ uv run --locked --project ../travel_assistant --extra mcp python run_experiment.
 ## 读代码
 
 `run_experiment.py` 中的 `ROUNDS` 仅定义用户发出的多轮要求，具体工具调用与回复完全由模型自主生成。`TaskState` 维护已确认约束，`ContextBuilder` 负责组装每轮输入，`Archive` 保存可供回读的长工具原文，实验直接调用主助手的 `harness.run_agent`。
+
+安装本章依赖后，可在本目录运行 `uv run --locked --project ../travel_assistant python -m unittest -v test_context_recovery`。测试用预设回复驱动真实的本地文件工具，按字符数模拟预算边界，无需模型和地图服务。通过文件核对后，路线与约束是否正确仍须自行检查。
 
 ## 先看一次实际对照
 

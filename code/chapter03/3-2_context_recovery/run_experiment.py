@@ -26,6 +26,45 @@ ROUNDS = [
 ]
 FINAL = "把最终行程整理为出发、参观、返回三个部分，保留最新步行上限与返回时间。需要时读取现有文件或归档，不能重新编造距离。保存 itinerary.md 并回读，解释这次保留了哪些要求。"
 
+
+def check_plan(events, path):
+    """只认本轮最后一次保存及其后的回读，不能把起始文件当成修改结果。"""
+    saved = readback = None
+    for event in events:
+        result = event["result"]
+        if event["tool"] == "save_plan":
+            saved = result
+            readback = None
+        elif event["tool"] == "read_plan" and result["ok"]:
+            readback = result
+    if not saved:
+        return "", "本轮未调用 save_plan 保存行程"
+    if not saved["ok"]:
+        if saved.get("error") == "version_conflict":
+            return "", "最后一次保存发生版本冲突"
+        return "", "最后一次保存失败"
+    if not readback or not readback["exists"] or readback["version"] != saved["version"]:
+        return "", "最后一次保存后未回读同一版本的行程"
+    try:
+        content = path.read_bytes()
+    except OSError:
+        return "", "无法读取当前行程文件"
+    if content != readback["text"].encode("utf-8"):
+        return "", "当前行程文件与回读结果不一致"
+    return readback["text"], None
+
+
+def run_turn(client, config, folder, messages, builder):
+    events = []
+    try:
+        answer = asyncio.run(run_agent(client, os.environ["BOOK_MODEL"], config, folder,
+                                       None, messages, builder, events=events))
+    except Exception as exc:
+        return "本轮未完成。", "", error_kind(exc)
+    text, error = check_plan(events, folder / "itinerary.md")
+    return answer, text, error
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--budget", type=int, default=12000, help="较紧组输入预算，使用统一参考分词口径")
@@ -51,29 +90,32 @@ def main():
         if index == 1: state.confirm("walk_km_per_day", 3, task)
         if index == 2: state.confirm("return_by", "当日 16:00 前返回龙翔桥", task)
         config["task"] = task
-        try: answer = asyncio.run(run_agent(client, os.environ["BOOK_MODEL"], config, prepared, None, messages, builder))
-        except Exception as exc:
-            panels.append({"title": "对话未完成", "text": "本轮停止，不能作为完成样例。", "details": {"error": error_kind(exc), "round": index+1}})
+        answer, snapshot, error = run_turn(client, config, prepared, messages, builder)
+        if error:
+            panels.append({"title": f"第 {index+1} 轮未完成", "text": "本轮停止，不能作为完成样例。",
+                           "note": error, "details": {"error": error, "round": index+1, "answer": answer}})
             write_report(output, "多轮行程与上下文", panels)
-            raise SystemExit("准备对话停止，已保留实际交互。") from None
-        plan = prepared / "itinerary.md"
-        if not plan.exists(): raise SystemExit("助手没有保存行程，本轮不能进入后续比较。")
-        snapshot = plan.read_text("utf-8")
-        (prepared / f"turn-{index+1}.md").write_text(snapshot, encoding="utf-8")
+            (output / "comparison.json").write_text(json.dumps(panels, ensure_ascii=False, indent=2), encoding="utf-8")
+            raise SystemExit(f"准备对话停止（{error}），已保留实际交互。")
+        (prepared / f"turn-{index+1}.md").write_text(snapshot, encoding="utf-8", newline="")
         panels.append({"title": f"第 {index+1} 轮", "text": snapshot, "details": {"request": task, "answer": answer}})
         write_report(output, "多轮行程与上下文", panels)
+    # 两组共用已核对的第三轮正文，避免运行期间的手动修改混入第二组。
+    baseline = snapshot.encode("utf-8")
     for label, budget in [("较宽输入预算", args.wide_budget), ("较紧输入预算", args.budget)]:
         folder = output / str(budget); folder.mkdir()
-        shutil.copy2(prepared / "itinerary.md", folder / "itinerary.md")
+        (folder / "itinerary.md").write_bytes(baseline)
         shutil.copytree(prepared / "archive", folder / "archive", dirs_exist_ok=True)
         branch = ContextBuilder(copy.deepcopy(state), Archive(folder / "archive"), budget+4000, 4000)
-        config["task"] = FINAL; history = copy.deepcopy(messages); error = None
-        try: answer = asyncio.run(run_agent(client, os.environ["BOOK_MODEL"], config, folder, None, history, branch))
-        except Exception as exc: answer = "本组未完成。"; error = error_kind(exc)
+        config["task"] = FINAL; history = copy.deepcopy(messages)
+        answer, snapshot, error = run_turn(client, config, folder, history, branch)
         requests = folder / "requests.jsonl"
-        submitted = [json.loads(line) for line in requests.read_text("utf-8").splitlines()] if requests.exists() else []
-        panels.append({"title": label, "text": (folder / "itinerary.md").read_text("utf-8"),
-                       "note": ("运行停止，以下可能仍是修改前的行程："+error) if error else "检查三公里、16:00 返回要求与实际路线依据。",
+        submitted = []
+        if requests.exists():
+            with requests.open(encoding="utf-8") as stream:
+                submitted = [json.loads(line) for line in stream]
+        panels.append({"title": label, "text": snapshot,
+                       "note": f"本组未完成（{error}）。" if error else "检查三公里、16:00 返回要求与实际路线依据。",
                        "details": {"answer": answer, "input_budget": budget, "state": state.values,
                                    "requests": submitted, "messages": history, "error": error}})
         write_report(output, "同一行程，两种输入预算", panels)
