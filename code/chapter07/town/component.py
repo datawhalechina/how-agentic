@@ -44,7 +44,8 @@ def validate_source(source):
     return tree
 
 
-def run_many(source, cases):
+def run_with_feedback(source, cases):
+    """Keep per-case failures separate, under one worker and one batch timeout."""
     validate_source(source)
     process = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(Path(__file__).resolve()), '--worker'],
                              input=json.dumps({'source': source, 'cases': cases}), text=True,
@@ -52,9 +53,35 @@ def run_many(source, cases):
     if process.returncode != 0:
         raise ValueError('组件执行失败（检查字段、类型与返回值）')
     result = json.loads(process.stdout)
-    if not isinstance(result, list) or len(result) != len(cases) or any(type(x) is not bool for x in result):
-        raise ValueError('组件必须返回 bool')
+    if not isinstance(result, list) or len(result) != len(cases):
+        raise ValueError('组件执行结果不完整')
+    for row in result:
+        if isinstance(row, dict):
+            if row.keys() == {'actual'} and type(row['actual']) is bool:
+                continue
+            if (row.keys() == {'actual', 'error_type'} and row['actual'] is None
+                    and isinstance(row['error_type'], str) and row['error_type']):
+                continue
+        raise ValueError('组件执行结果格式不符')
     return result
+
+
+def run_many(source, cases):
+    """Live component calls and town grading still require all boolean results."""
+    values = [row['actual'] for row in run_with_feedback(source, cases)]
+    if any(type(value) is not bool for value in values):
+        raise ValueError('组件执行失败（检查字段、类型与返回值）')
+    return values
+
+
+def _check_case(check, case):
+    try:
+        value = check(case['plan'], case['task'])
+        if type(value) is not bool:
+            raise TypeError('组件必须返回 bool')
+        return {'actual': value}
+    except Exception as error:
+        return {'actual': None, 'error_type': type(error).__name__}
 
 
 def grade(source):
@@ -76,4 +103,4 @@ if __name__ == '__main__':
     permitted.update(KeyError=KeyError, TypeError=TypeError, ValueError=ValueError, Exception=Exception)
     ns = {'__builtins__': permitted}
     exec(compile(tree, '<generated-checker>', 'exec'), ns)
-    print(json.dumps([ns['check'](x['plan'], x['task']) for x in data['cases']]))
+    print(json.dumps([_check_case(ns['check'], case) for case in data['cases']]))

@@ -18,6 +18,8 @@ python -X utf8 7-2_program_evolution/run.py --workspace results/my-checker gener
 
 先阅读 `RESULTS.md` 中统计的误拒绝、漏检与执行失败数量，再逐条查看具体输入。有效方案被错误拒绝与违规方案被放行属于两类不同缺陷，不能用单一的总通过率掩盖。
 
+例如，检查器直接读取 `plan['chairs']` 时，缺少椅子字段的样例会触发 `KeyError`。在 `development.json` 中，这条样例的 `actual` 为 `null`，`error_type` 记录异常类型，其余样例的布尔判定仍计入统计。返回数字 `0` 或 `1` 也算执行失败，只有布尔值才是有效判定。任何一条执行失败都会阻止采用。若源码无法解析或整个子进程超时，则整批都没有可用结果。
+
 如果开发检查未通过，可将本次生成的 `development.json` 路径传回模型以生成修订版本：
 
 ```bash
@@ -40,7 +42,7 @@ python -X utf8 7-2_program_evolution/run.py --workspace results/my-checker check
 
 这是一次明确的故障注入练习，不计作模型自然生成的失败成绩，且修改仅影响你的副本。若输出与预期不符，可顺着输入样例、条件表达式与返回值定位原因，修正后重新检查。
 
-`check` 命令不调用模型，会同时校验开发与验证样例。代码语法错误或运行异常会被单独统计，不会把抛出异常当作正确拒绝。
+`check` 命令不调用模型，开发检查全部通过后才会运行验证样例。可在 `chapter07` 目录执行 `python -X utf8 7-2_program_evolution/test_case_feedback.py`，用本地样例核对异常、误拒绝与漏检的统计。
 
 ## 把通过检查的组件用于任务
 
