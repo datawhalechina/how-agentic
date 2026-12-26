@@ -277,7 +277,12 @@ def call_model(messages, config):
     # Truncated or refused outputs must not be treated as normal completions.
     if choice.get("finish_reason") not in ("stop", "tool_calls"):
         raise RuntimeError("模型输出未正常结束，请检查服务返回。")
-    return choice["message"]
+    reply = choice.get("message")
+    if not isinstance(reply, dict) or reply.get("role") != "assistant":
+        raise RuntimeError("模型没有返回 assistant 消息")
+    if choice["finish_reason"] == "tool_calls" and not reply.get("tool_calls"):
+        raise RuntimeError("模型声明了工具调用，但没有给出请求")
+    return reply
 ```
 
 `choices[0]` in the response holds the model output for this call, where `message` contains the reply and `finish_reason` indicates how generation ended. The code accepts only normal completion (`"stop"`) and tool invocation (`"tool_calls"`), preventing truncated output from being treated as a complete result.
@@ -323,9 +328,21 @@ def agent_loop(messages, model, run_tool, max_calls=6):
     for _ in range(max_calls):
         reply = model(messages)
         messages.append(reply)
-        calls = reply.get("tool_calls") or []
+        calls = reply.get("tool_calls")
+        if calls is not None and not isinstance(calls, list):
+            raise RuntimeError("工具请求应当是列表")
         if not calls:
-            return reply.get("content") or ""
+            answer = reply.get("content")
+            if not isinstance(answer, str) or not answer.strip():
+                raise RuntimeError("模型没有返回有效的回答文本")
+            return answer
+        # Check the whole batch of IDs before the first search or file read.
+        seen = set()
+        for call in calls:
+            call_id = call.get("id") if isinstance(call, dict) else None
+            if not isinstance(call_id, str) or not call_id.strip() or call_id in seen:
+                raise RuntimeError("工具请求 ID 缺失、无效或重复")
+            seen.add(call_id)
         for call in calls:
             result = run_tool(call)
             # Link each tool result back to the model's request via its call ID.
@@ -335,7 +352,7 @@ def agent_loop(messages, model, run_tool, max_calls=6):
     raise RuntimeError("已达到模型调用上限")
 ```
 
-On each iteration, the loop appends the model's reply to `messages`. If the reply includes tool requests, the program executes them one by one and appends each outcome with role `tool`, matching `tool_call_id` to the original request's `id`. On the next model call, the updated message list includes these latest results. When the model emits no more tool requests, the loop returns the final answer; if the call limit is reached, it stops and raises an error explaining why.
+On each iteration, the loop appends the model's reply to `messages`. If the reply includes tool requests, the program checks that each ID is a nonblank string and that the IDs are unique within this reply. If the second request lacks an ID, the program stops before spending any search quota. Once the IDs pass this check, the program executes the requests one by one and appends each outcome with role `tool`, matching `tool_call_id` to the original request's `id`. On the next model call, the updated message list includes these latest results. When the model emits no more tool requests, the loop requires a nonblank text answer. If the call limit is reached, the loop stops and raises an error explaining why.
 
 Finally, we write the entry point. It constructs the search client and initial messages, binds configuration into the model-calling function and runtime resources into the tool-executing function, and launches the loop. The two inner functions `model` and `tools` pre-bind configuration and shared state so that the core loop only has to coordinate call order and feedback.
 
