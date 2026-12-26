@@ -26,9 +26,11 @@ function updateDrawer(){
 function characterResult(r){
   if(r.memory_error){character('error','回复已完成，但记忆整理出了问题，可以查看原因。');return;}
   const proposals=r.memory_update?.proposals||[];
-  if(proposals.some(p=>p.status==='pending'))character('pending','整理出了一些新记忆，要一起看看吗？');
-  else if(proposals.some(p=>p.status==='accepted'))character('saved','这次整理的记忆已经保存。');
-  else if(r.memory_update?.rejected?.length)character('error','有些内容暂未保存，可以查看原因。');
+  const skipped=r.memory_update?.rejected?.length;
+  const notice=skipped?`${skipped} 条未写入，原因见“本次记忆”。`:'';
+  if(proposals.some(p=>p.status==='pending'))character('pending',notice?`${proposals.length} 条待确认，${notice}`:'整理出了一些新记忆，要一起看看吗？');
+  else if(proposals.some(p=>p.status==='accepted'))character('saved',notice?`${proposals.length} 条已保存，${notice}`:'这次整理的记忆已经保存。');
+  else if(notice)character('error',notice);
   else character('happy','回复准备好了，我们接着聊。');
 }
 
