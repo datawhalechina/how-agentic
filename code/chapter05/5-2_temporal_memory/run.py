@@ -9,7 +9,7 @@ import sys
 FEYA=Path(__file__).resolve().parents[1]/'feya'
 sys.path.insert(0,str(FEYA))
 from store import Store, uid
-from engine import Engine, Provider
+from engine import Engine, ModelError, Provider
 
 
 def write_event(store, event):
@@ -79,17 +79,16 @@ def main():
         if not key or not all(settings.values()):p.error('请设置 LLM_BASE_URL、LLM_MODEL_ID、LLM_API_KEY')
         e=Engine(store,Provider(store,settings,key))
         snapshot=e.snapshot(args.scope,args.question,{'key':args.key,'effective_at':args.effective_at,'known_at':args.known_at})
-        session=store.new_session('时间查询',args.scope)
-        rid=store.start_run('temporal',session['id'],{},uid())
+        data={'snapshot':snapshot,'question':args.question,'read_only':True}
+        rid=store.start_run('temporal','',data,uid())
         try:
-            answer=e.respond(rid,args.question,snapshot,'memory',[])
-            store.add_message(session['id'],'user',args.question)
-            store.add_message(session['id'],'assistant',answer['text'])
-            store.finish(rid,{'snapshot':snapshot,'answer':answer})
-            print(answer['text'])
-        except Exception:
-            store.finish(rid,{'snapshot':snapshot},'failed')
+            data['answer']=e.respond(rid,args.question,snapshot,'memory',[])
+        except Exception as exc:
+            data['error']=str(exc) if isinstance(exc,ModelError) else '处理未完成，请查看记录。'
+            store.finish(rid,data,'failed')
             raise
+        store.finish(rid,data)
+        print(data['answer']['text'])
         print('Feya 运行编号：'+rid)
 
 
