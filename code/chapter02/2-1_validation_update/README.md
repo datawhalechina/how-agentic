@@ -10,7 +10,7 @@
 uv run --locked --project ../travel_assistant python run_experiment.py
 ```
 
-程序会在临时目录中真实写入行程文件。运行结束后，打开 `experience.html` 对照每一步的请求与反馈，并在 `itinerary.md` 中查看最终保存的内容。
+程序会在临时目录中真实写入行程文件。运行结束后，打开 `experience.html` 对照每一步的工具名与反馈，并在 `itinerary.md` 中查看最终保存的内容。
 
 实验依次执行三步验证：
 
@@ -20,7 +20,15 @@ uv run --locked --project ../travel_assistant python run_experiment.py
 
 ## 改变一个条件
 
-试着把最后一步提交的正文改为仅包含“下午改为室内活动”，再次运行并查看结果：此时版本校验能够通过，但原本的返程要求却丢失了。这说明版本一致只代表修改依据未过期，并不保证写入内容本身满足业务要求。实验后请恢复合并后的正文并重新核对文件。
+保留最新版本号，只把最后一步提交的正文改成“下午改为室内活动。”，在本目录运行下面的对照实验。
+
+```bash
+uv run --locked --project ../travel_assistant python run_experiment.py --scenario omit-return
+```
+
+打开 `runs/omit-return/experience.html`，对比重新读取时的要求和保存后的正文。两组使用的版本号都有效，保存也都成功了，但对照组丢失了 16:00 前返程的要求。版本校验只能确认修改依据未过期，不能保证新正文保留了全部要求。默认实验的结果仍在原目录。
+
+可运行 `uv run --locked --project ../travel_assistant python -m unittest -v test_validation_update` 离线核对两组结果。
 
 ## 接回助手
 
