@@ -8,6 +8,7 @@ CHAPTER = Path(__file__).resolve().parents[1]
 STUDY = CHAPTER / 'shared/training/study-20261129'
 sys.path.insert(0, str(STUDY / 'returns-v3'))
 sys.path.insert(0, str(STUDY.parent))
+from native_adapter import load_cases
 from resource_data import dataset_root
 from returns_env import ReturnsEnv
 from verify_environment import check, reference_episode
@@ -26,10 +27,10 @@ def main():
     if a.verify:
         report = check(data)
     else:
-        cases = [json.loads(line) for line in (data / 'train.jsonl').read_text(encoding='utf-8').splitlines()]
+        cases, _ = load_cases(data / 'train.jsonl')
         if not 0 <= a.case < len(cases):
             p.error('案例索引超出训练集范围。')
-        case = cases[a.case]
+        case = list(cases.values())[a.case]
         env = ReturnsEnv()
         initial = env.reset(case)
         print(json.dumps(initial, ensure_ascii=False, indent=2))

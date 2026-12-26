@@ -306,6 +306,7 @@
     "study-20261129/returns-v3/verify_environment.py": "61027f6ad0ab2597910195cc02d12684439cdd058f95e1e6f45d73f5a1338e9e"
   },
   "adaptations": {
+    "returns_case_loading": "Validate split contents before indexing by case_id. The CPU check and training adapter use the same loader. Fixed datasets, rewards and training settings are unchanged.",
     "study-20261129/returns-v3/run_experiment.py": "Resource paths resolved relative to package; model path set by launcher. No reward, objective or training hyperparameter changes.",
     "reader_package": "Exclude historical outputs/editor settings and add isolated GiGPO environment preparation; training algorithms and fixed datasets are unchanged.",
     "publication_snapshot": "Refresh packaged checksums for the current dependency constraints and setup script copied from the maintained source. Original source hashes are retained; no training logic or dataset is changed.",
@@ -662,13 +663,13 @@
     "study-20261129/datasets/returns-v3/train.jsonl": "d69d3e8e9fc078a4feeb9153eeeb1a52979e6380b715156db090bd097f5338b9",
     "study-20261129/returns-scale.yaml": "9bd38da990678153c039287d2a3fc15734ad1c376ad62015b3cdc8c44c9ee8f0",
     "study-20261129/returns-v3/dataset_compat.py": "aa61a8543ac5173e04dc79331ad52fefdbcd5d21065325ff3324055a5eea322b",
-    "study-20261129/returns-v3/native_adapter.py": "92834a7023c7093eb21889fa58eee94814701ea29ab59fd3e531604a47c9826f",
+    "study-20261129/returns-v3/native_adapter.py": "c66109e1acb17d213a33698322016deb57520f3d559f60aad4775399cc96027d",
     "study-20261129/returns-v3/prepare_data.py": "7cf97e12b23b90dab3c413d30c9c5fb65b9420155609b1ca8b2b9e389427608b",
     "study-20261129/returns-v3/returns_env.py": "7cc89994e141c5ce19a1fc86d93a24c4e84b627dd526e95d4f3163dd8f8b922b",
     "study-20261129/returns-v3/returns_monitor.py": "0386c0d8e90c0222754280525a1a44fd0e04b4e5d1790010305b876bde8d8c8e",
     "study-20261129/returns-v3/run_experiment.py": "fdf50f88309356b204e4e64cf4f70f52c2a0722b253609c81bd0615a486113d0",
     "study-20261129/returns-v3/sampling_compat.py": "3a716c9d8d1a75eb52bec61d617de6bbe16b68746205071cb71e0899d4755abd",
-    "study-20261129/returns-v3/verify_environment.py": "61027f6ad0ab2597910195cc02d12684439cdd058f95e1e6f45d73f5a1338e9e",
+    "study-20261129/returns-v3/verify_environment.py": "a22905507f7b5dc01f8407c3a4f5d28f0f7ff9b44966f3812811b8966fe487ad",
     "resource_data.py": "2710beec0eded492e4977243290dce3627e27061275eac1ca5bbe9f7f10937ad"
   },
   "reader_source_subset": {

@@ -3,6 +3,7 @@ import argparse
 from copy import deepcopy
 import json
 from pathlib import Path
+from native_adapter import load_cases
 from returns_env import ReturnsEnv
 
 def call(env, tool, **arguments):
@@ -30,10 +31,12 @@ def reference_episode(case):
     return env
 
 def check(data_dir):
+    if not __debug__:
+        raise RuntimeError('Environment checks use assertions. Run without -O or PYTHONOPTIMIZE.')
     all_orders=set(); summaries={}; sample=None
     for split in ['train','dev','test']:
-        rows=[json.loads(x) for x in (data_dir/f'{split}.jsonl').read_text().splitlines()]
-        for case in rows:
+        rows, _ = load_cases(data_dir/f'{split}.jsonl')
+        for case in rows.values():
             assert case['source_order_id'] not in all_orders
             all_orders.add(case['source_order_id'])
             reference_episode(case)
