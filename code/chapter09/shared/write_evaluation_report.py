@@ -42,7 +42,10 @@ def write_report(folder, summary=None):
                 checks.append(f'<li>{food}位置：{"达到要求" if placed else "未达到要求"}</li>')
         if 'released' in grade:
             checks.append(f'<li>松爪：{"已确认" if grade["released"] else "尚未确认"}</li>')
-        if 'completion_confirmed' in grade:
+        if 'confirmed_before_settle' in grade:
+            checks.append(f'<li>动作预算内连续稳定一秒：{"已确认" if grade["confirmed_before_settle"] else "尚未确认"}</li>')
+            checks.append(f'<li>静置结束时连续稳定一秒：{"已确认" if grade["completion_confirmed"] else "尚未确认"}</li>')
+        elif 'completion_confirmed' in grade:
             checks.append(f'<li>持续满足全部完成条件：{"已确认" if grade["completion_confirmed"] else "尚未确认"}</li>')
         details = '<ul>'+''.join(checks)+'</ul>' if checks else '<p>本次没有取得完整检查结果。</p>'
         cards.append(f'''<article class="scene-card {tone}">
