@@ -1,6 +1,7 @@
 """Real edits, isolated work copies, independent test receipts and checked merges."""
 from concurrent.futures import ThreadPoolExecutor
 import difflib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -122,19 +123,25 @@ class Workspace:
             raise ValueError('stale_test_receipt: rerun tests after editing')
         if receipt.get('contract_sha') != digest(HERE / 'CONTRACT.md') or receipt.get('evaluator_sha') != digest(HERE / 'evaluator.py'):
             raise ValueError('test_basis_changed')
-        self.submitted = {'receipt': args['receipt'], 'summary': args['summary'], 'hashes': self.hashes()}
+        self.submitted = {'receipt': args['receipt'], 'summary': args['summary'], 'hashes': receipt['hashes']}
         return {'accepted': True}
 
 
-def merge(source, target, filenames):
-    """Check every precondition before writing any file from a branch."""
-    for name in filenames:
-        if digest(target.folder / name) != source.base[name]:
-            raise ValueError('merge_conflict:' + name)
-    for name in filenames:
-        shutil.copy2(source.folder / name, target.folder / name)
-        target.trace.add('merged', source=source.name, target=target.name, path=name,
-                         sha=digest(target.folder / name))
+def merge(sources, target):
+    """Check the whole team before writing the first file. Use the bytes we checked."""
+    staged = {}
+    for source in sources:
+        for name in sorted(source.allowed):
+            if name in staged or digest(target.folder / name) != source.base[name]:
+                raise ValueError('merge_conflict:' + name)
+            data = (source.folder / name).read_bytes()
+            sha = hashlib.sha256(data).hexdigest()
+            if sha != source.submitted['hashes'][name]:
+                raise ValueError('stale_test_receipt:' + name)
+            staged[name] = (source.name, data, sha)
+    for name, (owner, data, sha) in staged.items():
+        (target.folder / name).write_bytes(data)
+        target.trace.add('merged', source=owner, target=target.name, path=name, sha=sha)
 
 
 class CodingAgent:
@@ -218,13 +225,14 @@ def execute(mode, output, inject_stale=False):
                     return CodingAgent(w, backend, w.name).run()
                 except Exception as exc:
                     return {'error_type': type(exc).__name__, 'error': str(exc)}
+            branches = [normalizer, ledger]
             with ThreadPoolExecutor(max_workers=2) as pool:
-                local = list(pool.map(work, [normalizer, ledger]))
-            for w, result in zip([normalizer, ledger], local):
-                record['members'][w.name] = result
-                if not w.submitted:
+                local = list(pool.map(work, branches))
+            record['members'] = {w.name: result for w, result in zip(branches, local)}
+            for w in branches:
+                if not w.submitted or 'error' in record['members'][w.name]:
                     raise RuntimeError('local_member_did_not_submit:' + w.name)
-                merge(w, final, sorted(w.allowed))
+            merge(branches, final)
             # This deliberately records whether local passes imply an integrated pass.
             save(output / 'after_merge.json', test_workspace(final.folder, 'all'))
             agent = CodingAgent(final, backend, 'all')
