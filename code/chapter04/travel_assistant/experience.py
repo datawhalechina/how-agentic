@@ -16,7 +16,7 @@ from markdown_it import MarkdownIt
 from context import Archive, ContextBuilder, TaskState
 from harness import run_agent
 from knowledge import documents, chunks
-from memory import current
+from memory import current, has_preference_history
 from memory_review import MemoryReview, LABELS
 from model_client import ChatCompletionsClient
 
@@ -136,6 +136,9 @@ def main():
     args = parser.parse_args()
     if args.replay and (args.mode != "memory" or args.task or args.once):
         parser.error("--replay 用于完整记忆示例，不与 --task、--once 组合")
+    if args.replay and args.memory_path and has_preference_history(args.memory_path, args.user, args.trip):
+        parser.error("当前用户和行程已有记忆记录。回放会自动确认示例偏好，请省略 --memory-path 使用新库，"
+                     "或用 --user、--trip 指定未使用过的范围。")
     load_dotenv(ROOT / ".env", override=False)
     required = ("BOOK_BASE_URL", "BOOK_API_KEY", "BOOK_MODEL")
     if any(not os.getenv(key) for key in required):
