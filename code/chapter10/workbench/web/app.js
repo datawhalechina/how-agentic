@@ -111,7 +111,8 @@ function timelineView(){
  box.append(el('div','resource-strip',`沙盒限制：${data.limits.cpu} CPU · ${data.limits.memory_mb} MB 内存 · ${data.limits.pids} 进程/线程 · 外网关闭。此处为配置上限，不是实测占用。`));
  const check=detail.task.artifact?.check;
  if(check){const panel=el('div','acceptance');panel.append(el('b','',check.scope==='files_only'?(check.passed?'文件打包检查通过':'尚无非空交付文件'):(check.passed?'交付检查通过':'交付检查未通过')));
- panel.append(el('p','',check.scope==='files_only'?`${check.files} 份文件 · 内容与任务要求尚需你核对。`:check.tests!=null?`${check.tests} 项测试 · ${check.failures} 项失败 · ${check.errors} 项错误 · 使用说明${check.readme_present?'已提供':'缺失'}`:'网页已由 Chromium 检查载入；内容与交互需要继续体验。'));
+ if(detail.task.kind==='settlement')panel.append(el('p','',check.script_reproduces?'收入汇总与复算结果一致。请核对报告中的统计规则和排除项。':'未确认脚本能复算收入汇总。'));
+ else panel.append(el('p','',check.scope==='files_only'?`${check.files} 份文件 · 内容与任务要求尚需你核对。`:check.tests!=null?`${check.tests} 项测试 · ${check.failures} 项失败 · ${check.errors} 项错误 · 使用说明${check.readme_present?'已提供':'缺失'}`:'网页已由 Chromium 检查载入；内容与交互需要继续体验。'));
  if(check.details){const d=el('details');d.append(el('summary','','查看检查输出'),el('pre','',typeof check.details==='string'?check.details:JSON.stringify(check.details,null,2)));panel.append(d)}box.append(panel)}
  const list=el('ol','trace-list');
  for(const interval of data.intervals){const row=el('li','trace-row '+interval.outcome);const heading=el('div','trace-heading');heading.append(el('b','',interval.name||phases[interval.phase]),el('span','',duration(interval.seconds)));row.append(heading,el('small','',new Date(interval.started*1000).toLocaleTimeString('zh-CN')+' · '+(outcomes[interval.outcome]||interval.outcome)));list.append(row)}box.append(list);
