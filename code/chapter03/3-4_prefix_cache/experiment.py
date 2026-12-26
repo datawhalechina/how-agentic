@@ -107,15 +107,19 @@ def stream_request(service, payload, timeout):
 
 
 def extract(record):
-    events = record['transport']['events']
-    output = ''.join(c.get('delta', {}).get('content') or '' for e in events for c in e['chunk'].get('choices', []) if c.get('index', 0) == 0)
-    finishes = [c['finish_reason'] for e in events for c in e['chunk'].get('choices', []) if c.get('finish_reason')]
+    transport = record['transport']
+    events = transport['events']
+    choices = [c for e in events for c in e['chunk'].get('choices', []) if c.get('index', 0) == 0]
+    output = ''.join(c.get('delta', {}).get('content') or '' for c in choices)
+    finishes = [c['finish_reason'] for c in choices if c.get('finish_reason')]
     usages = [e['chunk']['usage'] for e in events if isinstance(e['chunk'].get('usage'), dict)]
     usage = usages[-1] if usages else None
     valid_usage = isinstance(usage, dict) and all(isinstance(usage.get(k), int) and not isinstance(usage.get(k), bool) and usage[k] >= 0 for k in ['prompt_tokens', 'prompt_cache_hit_tokens', 'prompt_cache_miss_tokens'])
     consistent = valid_usage and usage['prompt_tokens'] == usage['prompt_cache_hit_tokens'] + usage['prompt_cache_miss_tokens']
     try:
-        answer_ok = json.loads(output) == {'marker': record['condition']['marker']}
+        # 正文可能在流中断或触及长度上限之前就已拼成合法 JSON。
+        complete = transport['status'] == 'complete' and transport['done'] and finishes == ['stop']
+        answer_ok = complete and json.loads(output) == {'marker': record['condition']['marker']}
     except (TypeError, json.JSONDecodeError):
         answer_ok = False
     return {'content': output, 'finish_reason': finishes[-1] if finishes else None,
