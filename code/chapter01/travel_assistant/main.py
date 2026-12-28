@@ -123,7 +123,12 @@ def call_model(messages, config):
     # 被截断或被服务拒绝的输出不能当作正常完成。
     if choice.get("finish_reason") not in ("stop", "tool_calls"):
         raise RuntimeError("模型输出未正常结束，请检查服务返回。")
-    return choice["message"]
+    reply = choice.get("message")
+    if not isinstance(reply, dict) or reply.get("role") != "assistant":
+        raise RuntimeError("模型没有返回 assistant 消息")
+    if choice["finish_reason"] == "tool_calls" and not reply.get("tool_calls"):
+        raise RuntimeError("模型声明了工具调用，但没有给出请求")
+    return reply
 
 
 def run_tool(call, search_client, counts):
@@ -157,9 +162,21 @@ def agent_loop(messages, model, run_tool, max_calls=6):
     for _ in range(max_calls):
         reply = model(messages)
         messages.append(reply)
-        calls = reply.get("tool_calls") or []
+        calls = reply.get("tool_calls")
+        if calls is not None and not isinstance(calls, list):
+            raise RuntimeError("工具请求应当是列表")
         if not calls:
-            return reply.get("content") or ""
+            answer = reply.get("content")
+            if not isinstance(answer, str) or not answer.strip():
+                raise RuntimeError("模型没有返回有效的回答文本")
+            return answer
+        # 先核对整组编号，再执行任何一次搜索或读取。
+        seen = set()
+        for call in calls:
+            call_id = call.get("id") if isinstance(call, dict) else None
+            if not isinstance(call_id, str) or not call_id.strip() or call_id in seen:
+                raise RuntimeError("工具请求 ID 缺失、无效或重复")
+            seen.add(call_id)
         for call in calls:
             result = run_tool(call)
             # 工具结果通过调用 ID 对应到模型提出的请求。

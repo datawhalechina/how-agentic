@@ -277,7 +277,12 @@ def call_model(messages, config):
     # 被截断或被服务拒绝的输出不能当作正常完成。
     if choice.get("finish_reason") not in ("stop", "tool_calls"):
         raise RuntimeError("模型输出未正常结束，请检查服务返回。")
-    return choice["message"]
+    reply = choice.get("message")
+    if not isinstance(reply, dict) or reply.get("role") != "assistant":
+        raise RuntimeError("模型没有返回 assistant 消息")
+    if choice["finish_reason"] == "tool_calls" and not reply.get("tool_calls"):
+        raise RuntimeError("模型声明了工具调用，但没有给出请求")
+    return reply
 ```
 
 接口返回的 `choices[0]` 包含本次模型的输出，其中 `message` 保存具体消息，`finish_reason` 说明这次生成如何结束。代码仅接受正常回答与工具请求两种结束状态，避免将被截断的输出误当作完整结果。
@@ -323,9 +328,21 @@ def agent_loop(messages, model, run_tool, max_calls=6):
     for _ in range(max_calls):
         reply = model(messages)
         messages.append(reply)
-        calls = reply.get("tool_calls") or []
+        calls = reply.get("tool_calls")
+        if calls is not None and not isinstance(calls, list):
+            raise RuntimeError("工具请求应当是列表")
         if not calls:
-            return reply.get("content") or ""
+            answer = reply.get("content")
+            if not isinstance(answer, str) or not answer.strip():
+                raise RuntimeError("模型没有返回有效的回答文本")
+            return answer
+        # 先核对整组编号，再执行任何一次搜索或读取。
+        seen = set()
+        for call in calls:
+            call_id = call.get("id") if isinstance(call, dict) else None
+            if not isinstance(call_id, str) or not call_id.strip() or call_id in seen:
+                raise RuntimeError("工具请求 ID 缺失、无效或重复")
+            seen.add(call_id)
         for call in calls:
             result = run_tool(call)
             # 工具结果通过调用 ID 对应到模型提出的请求。
@@ -335,7 +352,7 @@ def agent_loop(messages, model, run_tool, max_calls=6):
     raise RuntimeError("已达到模型调用上限")
 ```
 
-每一轮循环先将模型返回的消息追加到 `messages` 中。若消息包含工具请求，程序逐个执行，并以 `tool` 角色写入结果，通过 `tool_call_id` 对应原请求的 `id`。下一轮调用模型时，更新后的消息列表便包含了这些最新结果。当模型不再提出工具请求时，循环返回最终回答，若达到调用上限则停止运行并提示原因。
+每一轮循环先将模型返回的消息追加到 `messages` 中。若消息包含工具请求，程序先检查同一条消息中的每个请求是否都有非空且互不重复的编号。假如第二个请求漏了编号，程序会在第一次搜索前停止，避免消耗搜索额度后却无法配对结果。检查通过后，程序逐个执行请求，并以 `tool` 角色写入结果，通过 `tool_call_id` 对应原请求的 `id`。下一轮调用模型时，更新后的消息列表便包含了这些最新结果。当模型不再提出工具请求时，循环只接受非空的回答文本。若达到调用上限，程序停止运行并提示原因。
 
 最后编写程序的启动入口。它负责创建搜索客户端与初始消息，将配置传入模型调用函数，将搜索客户端和计数器传入工具执行函数，随后启动循环。代码中的两个内部函数 `model` 和 `tools` 预先绑定了配置与运行资源，从而使核心循环只需关注调用和反馈的顺序。
 

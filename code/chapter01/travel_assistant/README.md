@@ -119,8 +119,10 @@ python -X utf8 travel_assistant/main.py
 `travel_assistant/main.py` 与第 1 章正文中的代码段逐一对应，按正文顺序组装即可得到完全一致的程序。每次运行都会在 `travel_assistant/runs/` 下创建独立子目录，终端会打印具体路径，目录内包含两份核心文件。
 
 - `messages.json`：记录本次运行全部模型消息、工具请求与工具结果，可对照第 1.3.4 节逐轮查看新增上下文。
-- `answer.md`：正常结束时生成的旅行建议。若未生成该文件，可从 `messages.json` 末尾定位运行停在了哪一步。
+- `answer.md`：正常结束时生成的旅行建议。若回复声明调用工具却没有给出请求、同一批请求的编号无效或重复，或最终回答为空，程序会报错并保留此前的消息。工具编号会在整批执行前检查，编号齐全但参数有误的请求仍会收到对应的错误反馈。
 
 由于模型生成的随机性与网页内容的实时变化，你的搜索词、调用轮数与最终回复可能与正文示例不完全相同。核查时先确认偏好与约束确实进入了输入，再核对回答中的推荐是否基于实际查到的资料。消息衔接无误不能代替事实核验，本程序既不计算实际步行距离，也不会执行预约或订票。
+
+在本章已安装依赖的环境中，从 `code/chapter01` 运行 `python -m unittest discover -s travel_assistant -p test_agent_loop.py -v` 可离线核对以上行为，无需配置密钥。
 
 接口参考：[DeepSeek Tool Calls](https://api-docs.deepseek.com/guides/tool_calls/)、[Tavily Search](https://docs.tavily.com/documentation/api-reference/endpoint/search)、[tavily-python](https://pypi.org/project/tavily-python/0.8.4/)。
