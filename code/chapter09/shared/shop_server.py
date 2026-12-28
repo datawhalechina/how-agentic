@@ -161,9 +161,9 @@ class Shop:
                     if transition['dropped'] or transition['completion_confirmed']: break
                 if env.grade()['dropped'] or env.grade()['completion_confirmed']: break
             self.update(phase='checking')
-            grade = env.settle()
+            grade, passed = env.settle_and_check()
             self.publish(env,cameras=True)
-            phase = 'stopped' if self.stop.is_set() else ('success' if grade['completion_confirmed'] else 'incomplete')
+            phase = 'stopped' if self.stop.is_set() else ('success' if passed else 'incomplete')
         except Exception as exc:
             error = str(exc)
             grade,phase = env.grade(),'error'

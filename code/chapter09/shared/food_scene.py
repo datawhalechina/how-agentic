@@ -118,6 +118,17 @@ class FoodServingScene:
             self.physics_tick()
         return self.grade()
 
+    def settle_and_check(self):
+        """Return the final physical grade and the two-stage policy verdict."""
+        before = self.grade()
+        # Preserve the full hold for diagnostics and replay. It cannot supply
+        # missing confirmation time after the last allowed action.
+        final = self.settle()
+        final['confirmed_before_settle'] = before['completion_confirmed']
+        passed = (before['completion_confirmed'] and final['completion_confirmed']
+                  and not before['dropped'] and not final['dropped'])
+        return final, passed
+
     def add_observer(self, width=960, height=540):
         """Display camera only. Never included in the learned policy's inputs."""
         self.observer = self.scene.add_camera('shop_observer',width,height,math.radians(50),.1,100)

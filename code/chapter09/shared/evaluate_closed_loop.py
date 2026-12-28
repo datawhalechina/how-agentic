@@ -80,13 +80,13 @@ def main():
             if transition['dropped'] or transition['completion_confirmed']: break
     except Exception as error:
         failure = f'{type(error).__name__}: {error}'
-    final = env.settle()
+    final, passed = env.settle_and_check()
     _,images = env.observe()
     Image.fromarray(images['cam_high']).save(out/'final.png')
     report = {'protocol':vars(args),'policy':identity,'environment':environment,'steps':env.steps,'model_calls':requests_count,
               'connection_retries':client.connection_retries,
               'seconds':time.perf_counter()-start,'clipped_channels':clipped,'final_grade':final,
-              'successful':failure is None and final['completion_confirmed'],'error':failure,
+              'successful':failure is None and passed,'error':failure,
               'action_source':'SmolVLA model predictions','scripted_fallback':False,
               'official_robotwin_benchmark':False}
     (out/'result.json').write_text(json.dumps(report,indent=2))

@@ -38,6 +38,12 @@ python shared/render_policy_episode.py --assets runtime/assets --episode results
 
 需要注意，单纯检测夹爪间距并不足以证明已经松手。面对较厚的食物时，即便机器人仍在发送闭合指令，夹爪手指也会被食物撑开。因此，`FoodServingScene.grade()` 同时校验开爪指令、实际张开幅度以及手指不再与食物接触三项条件。所有完成条件必须持续满足一秒，随后停止更新目标动作再静置观察一秒，确认食物确实稳妥停留在餐盘内。该计时严格基于仿真物理时间累计，不受模型推理延迟波动的影响。
 
+`FoodServingScene.settle_and_check()` 分别检查最后一个动作结束时和静置结束时的状态。例如，第 400 步结束时只连续稳定了 249 个物理步（0.996 秒），即使随后静置的 250 个物理步都很稳定，这次也算未完成。程序仍会保留静置后的画面和物体坐标，供回放与排查使用。
+
+在新生成的 `result.json` 中，`final_grade.confirmed_before_settle` 记录动作预算内是否已确认，`final_grade.completion_confirmed` 记录静置结束时的状态。整次任务的结果以 `successful` 为准，回放时 `render.json` 的 `source_successful` 沿用原判定。旧记录若缺少 `confirmed_before_settle`，可查看 `trace.jsonl` 最后一条动作的 `completion_confirmed`，仅凭最终画面无法判断是否在预算内达标。
+
+运行 `python shared/test_completion.py` 可用预设的稳定信号检查计时和报告逻辑，无需加载模型或仿真器。
+
 ## 分清失败发生在哪一步
 
 运行汇总分析脚本定位失败阶段：
