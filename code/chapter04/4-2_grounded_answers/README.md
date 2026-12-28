@@ -16,6 +16,8 @@ uv run --locked --project ../travel_assistant python run_experiment.py
 
 运行期间，模型沿既有行动循环自主调用 `search_knowledge` 与 `read_source`，程序既不预设查询顺序，也不提供参考答案。用于人工核对的检查要点存放在 `cases/long_guide/questions.json`，不会送入模型。
 
+对照 `messages.json` 时，在每条助手回复中按调用标识匹配紧随其后的工具结果。不同回复可能复用同一标识。证据页只统计当前问题的检索命中和成功回读，回读字数不含检索片段。可在本实验目录运行 `uv run --locked --project ../travel_assistant python -m unittest test_evidence` 离线验证。
+
 ## 继续追问资料的边界
 
 ```bash

@@ -32,14 +32,16 @@ def evidence(path):
     """只统计实际工具结果，不把离线参考答案算进模型取得的证据。"""
     messages = json.loads((path / "messages.json").read_text(encoding="utf-8"))
     last_user = max(i for i, message in enumerate(messages) if message["role"] == "user")
-    messages = messages[last_user:]
-    calls = {call["id"]: call["function"]["name"] for message in messages
-             for call in message.get("tool_calls") or []}
+    calls = {}
     result = []
-    for message in messages:
+    for message in messages[last_user + 1:]:
+        if message["role"] == "assistant":
+            # 不同回复可能复用调用标识，只与本次回复发出的请求配对。
+            calls = {call["id"]: call["function"]["name"]
+                     for call in message.get("tool_calls") or []}
         if message["role"] != "tool":
             continue
-        name = calls.get(message["tool_call_id"])
+        name = calls.pop(message["tool_call_id"], None)
         data = json.loads(message["content"])
         if name == "search_knowledge":
             result.extend({"action": "检索命中", **hit} for hit in data.get("hits", []))
