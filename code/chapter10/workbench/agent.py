@@ -3,7 +3,7 @@ import json
 import ssl
 import urllib.error
 import urllib.request
-from tasks import system_prompt, check_delivery
+from tasks import system_prompt, check_delivery, can_finish_after_check
 from budget import check_deadline, request_timeout
 
 
@@ -115,6 +115,16 @@ class Harness:
                 self.store.update(ident,messages=messages)
             return 'continue'
         if last_assistant and messages[-1]['role']=='assistant':return 'finished'
+        # Only the latest check in this fully answered turn can replace a summary.
+        # Look it up in the journal so a resumed task follows the same path.
+        if last_assistant and messages[-1]['role']=='tool':
+            for call in reversed(last_assistant.get('tool_calls',[])):
+                if call['function']['name']!='check_delivery':continue
+                op=self.store.operation(f'{ident}:{assistant_index}:{call["id"]}')
+                if (op and op['name']=='check_delivery' and op['status']=='returned'
+                        and can_finish_after_check(task,op['result']) and not self.store.pending(ident)):
+                    return 'finished'
+                break
         op=self.store.reserve_model(ident,model.model,self.max_calls)
         self.store.update(ident,stage='模型正在处理')
         if hasattr(self.runtime,'activity'):self.runtime.activity(ident,'模型正在处理','等待模型响应；完成后执行下一步工具调用。')

@@ -3,6 +3,7 @@ import base64
 import csv
 from decimal import Decimal
 import io
+import re
 import zipfile
 
 BRIEF = '''根据 input/materials/orders.csv 生成放映室的收入汇总。
@@ -37,16 +38,31 @@ def expected(source):
     return {key:(n,format(amount,'.2f')) for key,(n,amount) in totals.items()}
 
 
+def read_summary(text):
+    """Validate the same CSV contract for the submitted and regenerated files."""
+    rows = csv.DictReader(io.StringIO(text.removeprefix('\ufeff')), strict=True)
+    if sorted(rows.fieldnames or []) != ['paid_orders', 'revenue', 'screening']:
+        raise ValueError('收入汇总列名不符合要求')
+    actual = {}
+    for row in rows:
+        key, count, amount = row['screening'], row['paid_orders'], row['revenue']
+        if None in row or None in row.values() or key in actual:
+            raise ValueError('场次重复或列数不符合要求')
+        if not re.fullmatch(r'[0-9]+', count) or not re.fullmatch(r'-?[0-9]+\.[0-9]{2}', amount):
+            raise ValueError('订单数应为非负整数，金额应保留两位小数')
+        actual[key] = (int(count), format(Decimal(amount), '.2f'))
+    return actual
+
+
 def check_archive(task,data):
     source=next(item for item in task['attachments'] if item['name']=='orders.csv')
     wanted=expected(base64.b64decode(source['data']).decode('utf-8-sig'))
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            rows=list(csv.DictReader(io.StringIO(archive.read('summary.csv').decode('utf-8-sig'))))
-            actual={row['screening']:(int(row['paid_orders']),format(Decimal(row['revenue']),'.2f')) for row in rows}
+            actual=read_summary(archive.read('summary.csv').decode('utf-8-sig'))
             files_present=all(archive.read(name).strip() for name in ['report.md','summarize.py'])
-        passed=actual==wanted and len(rows)==len(actual) and bool(files_present)
+        passed=actual==wanted and bool(files_present)
         return {'passed':passed,'scope':'CSV 分组、订单数、金额及交付文件检查',
                 'expected':wanted,'actual':actual,'files_present':bool(files_present)}
-    except (KeyError,ValueError,ArithmeticError,UnicodeError,zipfile.BadZipFile) as error:
+    except (KeyError,ValueError,ArithmeticError,UnicodeError,csv.Error,zipfile.BadZipFile) as error:
         return {'passed':False,'scope':'CSV 交付检查','error':type(error).__name__}

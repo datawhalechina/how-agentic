@@ -5,7 +5,7 @@ from pathlib import Path
 import threading
 import time
 from agent import Harness
-from tasks import KINDS, prepare, check_delivery, package_delivery
+from tasks import KINDS, prepare, check_delivery, package_delivery, output_digest
 from materials import normalize
 from budget import normalize_budget, check_deadline, BudgetExceeded
 
@@ -66,8 +66,17 @@ class Controller:
                     self.store.end_phase(task['id'],'queue')
                     self.store.update(task['id'],status='running',stage='创建独立工作空间',error='')
                     self.active[task['id']]=self.executor.submit(self.run,task['id'],self.model)
+    def reject_delivery(self,ident,check):
+        current=self.store.get(ident)
+        feedback='交付检查未通过。请先检查现有文件并修复问题，再完成交付。检查结果：'+json.dumps(check,ensure_ascii=False)
+        self.store.update(ident,messages=current['messages']+[{'role':'user','content':feedback}])
+        self.store.event(ident,'delivery_check_failed',check)
+        raise RuntimeError('交付检查未通过；原因已保存，继续任务后模型会收到反馈')
     def snapshot(self,ident,check=None):
         data,files=self.runtime.export(ident)
+        # Bind the verdict to the exact export we are about to publish.
+        if check and 'output_sha256' in check and output_digest(files)!=check['output_sha256']:
+            self.reject_delivery(ident,{**check,'passed':False,'error':'复算期间交付文件发生变化，请核对后重新验收'})
         data,files=package_delivery(self.store.get(ident),data,files)
         folder=self.store.root/'artifacts';folder.mkdir(exist_ok=True)
         target=folder/(ident+'.zip');temp=target.with_suffix('.tmp');temp.write_bytes(data);temp.replace(target)
@@ -85,16 +94,12 @@ class Controller:
                 result=self.harness.step(ident,model)
                 if result=='finished':
                     task=self.store.get(ident)
+                    if task['status']!='running':break
                     check_deadline(task.get('budget',{}))
                     self.store.update(ident,stage='核对并打包交付物')
                     with self.store.measure(ident,'delivery'):
                         check=check_delivery(self.runtime,task)
-                    if not check['passed']:
-                        current=self.store.get(ident)
-                        messages=current['messages']+[{'role':'user','content':'交付检查未通过。请先检查现有文件并修复问题，再完成交付。检查结果：'+json.dumps(check,ensure_ascii=False)}]
-                        self.store.update(ident,messages=messages)
-                        self.store.event(ident,'delivery_check_failed',check)
-                        raise RuntimeError('交付检查未通过；原因已保存，继续任务后模型会收到反馈')
+                    if not check['passed']:self.reject_delivery(ident,check)
                     with self.store.measure(ident,'archive'):
                         artifact=self.snapshot(ident,check)
                     with self.lock:
