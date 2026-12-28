@@ -11,12 +11,34 @@ from pathlib import Path
 from returns_env import ReturnsEnv
 
 
+def load_cases(path):
+    """Use the same ordered cases and file bytes for CPU checks and rollouts."""
+    payload = path.read_bytes()
+    cases = {}
+    id_type = None
+    for number, line in enumerate(payload.splitlines(), 1):
+        row = json.loads(line)
+        key = row.get('case_id') if isinstance(row, dict) else None
+        # The native Parquet export infers a single string or int64 column.
+        is_int64 = type(key) is int and -(2**63) <= key < 2**63
+        if not is_int64 and not (isinstance(key, str) and key.strip()):
+            raise ValueError(f'{path.name}:{number}: missing or invalid case_id')
+        if id_type is not None and type(key) is not id_type:
+            raise ValueError(f'{path.name}:{number}: mixed case_id types')
+        id_type = type(key)
+        if key in cases:
+            raise ValueError(f'{path.name}:{number}: duplicate case_id {key!r}')
+        cases[key] = row
+    if not cases:
+        raise ValueError(f'{path.name}: empty split')
+    return cases, hashlib.sha256(payload).hexdigest()
+
+
 class ReturnsBatch:
     def __init__(self, data_root, split, group_n, max_steps=12):
         if split not in ('train','dev','test'): raise ValueError('Unknown split')
         self.path=Path(data_root)/f'{split}.jsonl'
-        self.fingerprint=hashlib.sha256(self.path.read_bytes()).hexdigest()
-        self.cases={r['case_id']:r for r in map(json.loads,self.path.read_text().splitlines())}
+        self.cases, self.fingerprint = load_cases(self.path)
         self.split,self.group_n,self.max_steps=split,group_n,max_steps
         self.envs=[]; self.histories=[]; self.case_ids=[]
         self.batch_number=0
