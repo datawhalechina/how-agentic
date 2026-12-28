@@ -36,7 +36,7 @@ uv run --locked --project ../travel_assistant --extra retrieval python run_exper
 
 常用进阶参数说明如下。
 
-- `--size 280 --overlap 80`：调整文本切分窗口与重叠字符数。
+- 用 `--size 280 --overlap 80` 调整片段长度和重叠字符数。展开结果时，页面会高亮整个命中片段，并在前后各显示最多 250 个字符。超出 `read_source` 单次 2000 字符的上限时，实验会分次回读并拼接原文。
 - `--modes lexical`：仅运行无需下载权重的词项检索基线。
 - `--embedding-path` / `--reranker-path`：指定本地已下载的完整模型目录（嵌入模型目录须保留原模型的池化与配置文件）。
 - `--knowledge`：切换为自定义的 Markdown 资料目录。
