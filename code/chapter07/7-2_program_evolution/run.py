@@ -3,7 +3,7 @@ import copy
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'town'))
-from component import run_many
+from component import run_with_feedback
 from lab_core import (digest, execute, main_error, new_task, operation, parser,
                       read, report_path, text_file)
 from world import check_plan, checker_cases, mission, sample_plan
@@ -27,14 +27,15 @@ def validation_cases():
 def evaluate(source, cases):
     rows = []
     try:
-        actual = run_many(source, [{'plan': p, 'task': t} for _,p,t in cases])
-        error = None
+        actual = run_with_feedback(source, [{'plan': p, 'task': t} for _,p,t in cases])
+        error = next((row['error_type'] for row in actual if 'error_type' in row), None)
     except Exception as exc:
-        actual = [None]*len(cases)
+        # Syntax errors, timeouts and worker failures leave no usable batch.
+        actual = [{'actual': None} for _ in cases]
         error = type(exc).__name__
     for (name, plan, task), result in zip(cases, actual):
         grade = check_plan(plan, task)
-        rows.append({'case': name, 'expected': grade['ok'], 'actual': result,
+        rows.append({'case': name, 'expected': grade['ok'], **result,
                      'feedback': grade['errors'], 'plan': plan, 'task': task})
     valid = [r for r in rows if r['expected']]
     invalid = [r for r in rows if not r['expected']]
