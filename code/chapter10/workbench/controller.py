@@ -50,7 +50,7 @@ class Controller:
                             self.store.event(ident,'desktop_close_failed','桌面未能停止，将再次尝试；占用位置仍保留')
                 for ident,future in list(self.active.items()):
                     if future.done():
-                        # Worker converts exceptions to durable task state.
+                        # Fallback if the worker itself failed during cleanup.
                         self.active.pop(ident)
                 if not self.model:continue
                 for task in reversed(self.store.tasks()):
@@ -116,16 +116,25 @@ class Controller:
                 try:
                     with self.store.measure(ident,'archive'):self.snapshot(ident)
                 except Exception:self.store.event(ident,'snapshot_unavailable','当前产物未能打包；原工作卷仍保留')
+            stop_error=None
             try:
                 with self.store.measure(ident,'release'):self.runtime.stop(ident)
             except Exception as error:
-                self.store.update(ident,status='needs_review',stage='沙盒停止失败，需要检查',error=str(error)[:1000])
-                return
-            self.endpoints.pop(ident,None)
+                stop_error=str(error)
             with self.lock:
-                status=self.store.get(ident)['status']
-                if status=='pausing':self.store.update(ident,status='paused',stage='已暂停；文件和对话检查点已保存')
-                elif status=='cancelling':self.store.update(ident,status='cancelled',stage='已取消；沙盒进程已停止')
+                # A later cancel must not wait for this worker after its last transition.
+                self.active.pop(ident,None)
+                self._finish_stop(ident,stop_error)
+    def _finish_stop(self,ident,error=None):
+        """Publish the stop result under self.lock, once no worker owns the task."""
+        if error is not None:
+            self.store.update(ident,status='needs_review',stage='沙盒停止失败，需要检查',error=error[:1000])
+            self.store.event(ident,'failed','沙盒停止失败：'+error[:1000])
+            return
+        self.endpoints.pop(ident,None)
+        status=self.store.get(ident)['status']
+        if status=='pausing':self.store.update(ident,status='paused',stage='已暂停；文件和对话检查点已保存')
+        elif status=='cancelling':self.store.update(ident,status='cancelled',stage='已取消；沙盒进程已停止',error='')
     def action(self,ident,action):
         with self.lock:
             task=self.store.get(ident);status=task['status']
@@ -152,10 +161,15 @@ class Controller:
             elif action=='cancel':
                 if status in {'completed','cancelled'}:raise ValueError('任务已经结束')
                 self.store.end_phase(ident,'queue','cancelled')
-                if ident in self.inspections:self.close_desktop(ident)
-                self.store.update(ident,status='cancelling' if ident in self.active else 'cancelled',stage='正在停止沙盒' if ident in self.active else '已取消')
-                # Stops active shell descendants, not just Python bookkeeping.
-                self.runtime.stop(ident)
+                self.store.update(ident,status='cancelling',stage='正在停止沙盒')
+                # Stop immediately. An active worker still owns the final transition.
+                try:
+                    if ident in self.inspections:self.close_desktop(ident)
+                    else:self.runtime.stop(ident)
+                except Exception as error:
+                    if ident not in self.active:self._finish_stop(ident,str(error))
+                    raise
+                if ident not in self.active:self._finish_stop(ident)
             elif action=='resume':
                 if status not in {'paused','failed'}:raise ValueError('请先检查任务状态；未知操作需要核对')
                 if self.store.pending(ident):raise ValueError('存在尚未确认的操作，请先核对')
