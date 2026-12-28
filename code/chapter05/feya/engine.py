@@ -32,11 +32,30 @@ def terms(text):
 
 def select_memories(records, query, scope, limit=12):
     query_terms=terms(query)
-    ranked=sorted(records,key=lambda r:(
-        len(query_terms & terms(r['title']+' '+r['value']))*4 +
-        (3 if r['scope']==scope and scope!='global' else 0)+
-        (2 if r['kind']=='preference' else 0),r['event_time']),reverse=True)
-    return ranked[:limit]
+    # A released override and the restored global value are a single unit of evidence.
+    timed={}
+    ordinary=[]
+    for r in records:
+        if 'operation' in r:timed.setdefault(r['key'],[]).append(r)
+        else:ordinary.append([r])
+
+    def score(r):
+        text=r['title']+' '+r['value']
+        # A dated requirement may have only a field identifier and a number.
+        if 'operation' in r:text+=' '+r['quote']
+        hits=len(query_terms & terms(text))
+        priority=(hits*4 + (3 if r['scope']==scope and scope!='global' else 0)
+                  + (2 if r['kind']=='preference' else 0))
+        # Every dated item is a preference. Its scope bonus alone could bury a matching fact.
+        return (bool(timed) and hits>0, priority, r['event_time'])
+
+    groups=list(timed.values())+ordinary
+    ranked=sorted(groups,key=lambda group:max(map(score,group)),reverse=True)
+    selected=[]
+    for group in ranked:
+        if len(selected)+len(group)<=limit:
+            selected.extend(group)
+    return selected
 
 
 class Provider:
@@ -83,17 +102,18 @@ class Engine:
 
     def snapshot(self, scope, query, temporal_query=None):
         all_history=self.store.history(scope)
-        # Explicit cap; comparison refuses an oversized full-history reference.
-        memories=select_memories(self.store.active(scope),query,scope)
         today=datetime.now().astimezone().date().isoformat()
         tq=temporal_query or {'effective_at':today,'known_at':today}
         timed, resolutions=self.store.temporal.memories(scope,tq['effective_at'],tq['known_at'],tq.get('key'))
-        managed=set(self.store.temporal.keys(scope))
-        memories=timed+[r for r in memories if r['key'] not in managed]
         if temporal_query:
             memories=timed
             sources={r['source_id'] for r in timed}
             all_history=[r for r in all_history if r['id'] in sources]
+        else:
+            # Even a future-only schedule owns its key. Filter before spending the budget.
+            managed={result['key'] for result in resolutions}
+            ordinary=[r for r in self.store.active(scope) if r['key'] not in managed]
+            memories=select_memories(timed+ordinary,query,scope)
         return {'scope':scope,'history':all_history,'memories':memories,
             'temporal_query':temporal_query,'temporal_resolution':resolutions,
             'sha256':hashlib.sha256(json.dumps({'history':all_history,'memories':memories,'temporal_query':temporal_query},sort_keys=True,ensure_ascii=False).encode()).hexdigest()}
