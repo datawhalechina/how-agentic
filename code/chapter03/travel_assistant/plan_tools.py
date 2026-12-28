@@ -41,16 +41,18 @@ def register_plan_tools(registry, output):
                 return {"ok": False, "error": "version_conflict",
                         "message": "行程已变化，请重新读取后修改。"}
             # 先完整写入临时文件，再替换目标，避免留下半个文件。
+            content = text.encode("utf-8")
             temporary = None
             try:
                 with tempfile.NamedTemporaryFile(dir=output, delete=False) as stream:
                     temporary = Path(stream.name)
-                    stream.write(text.encode("utf-8"))
+                    stream.write(content)
                 os.replace(temporary, path)
             finally:
                 if temporary is not None:
                     temporary.unlink(missing_ok=True)
-            return {"ok": True, "name": name, "version": snapshot(path)["version"]}
+            # 返回刚写入的版本，避免把随后其他编辑者的改动当作本次保存。
+            return {"ok": True, "name": name, "version": hashlib.sha256(content).hexdigest()}
 
     name_schema = {"type": "string", "enum": ["itinerary.md"]}
     registry.add("read_plan", "读取本次行程及内容版本；不存在时版本为 missing。",

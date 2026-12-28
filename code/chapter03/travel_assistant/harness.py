@@ -63,7 +63,7 @@ async def assemble(config, output, search_client=None):
         yield registry, system
 
 
-async def run_agent(client, model_id, config, output, search_client, messages, builder):
+async def run_agent(client, model_id, config, output, search_client, messages, builder, *, events=None):
     async with assemble(config, output, search_client) as (registry, system):
         builder.archive.register(registry)
         if not messages:
@@ -100,6 +100,8 @@ async def run_agent(client, model_id, config, output, search_client, messages, b
             )
             return answer
         finally:
+            if events is not None:
+                events.extend(registry.events)  # 本轮实际执行的工具，不含先前对话。
             # 能查看每轮实际输入与工具结果；其中不包含连接凭据。
             (output / "messages.json").write_text(
                 json.dumps(messages, ensure_ascii=False, indent=2), encoding="utf-8",
