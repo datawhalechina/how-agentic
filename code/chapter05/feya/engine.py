@@ -159,7 +159,14 @@ class Engine:
         result=self.writer.call(run_id,'extract',writer_messages(payload),max_tokens=1400)
         items,rejected=validate_candidates(result['content'],source,scope)
         proposals=[]
+        # Skip managed keys before creating a pending proposal. Store._write still
+        # checks at confirmation time in case an arrangement has since changed.
+        managed=set(self.store.temporal.keys(scope)) if items else set()
         for item in items:
+            if item['key'] in managed:
+                reason=f'“{item["title"]}”已按时间管理，请在“有时间范围的安排”中确认日期后更新。'
+                rejected.append({'candidate':item,'reason':reason})
+                continue
             data={**item,'source_id':source['id'],'event_time':source['event_time']}
             p=self.store.propose(data)
             if auto_save:
