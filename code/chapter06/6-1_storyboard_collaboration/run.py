@@ -78,7 +78,7 @@ def workflow(brief, ask, emit):
             '若有 cut_note，具体核对第二镜的动作与结束状态、第三镜的开场能否兑现约定。'
             '若已经符合要求，直接通过；不要为了产生反馈而编造问题。',
             {'brief': brief, 'plan': candidate}), ids)
-        return {'plan_sha256': fingerprint(candidate), **value}
+        return {**value, 'plan_sha256': fingerprint(candidate)}
     first = review(plan)
     emit('review-v1.json', first)
     if first['approved']:
