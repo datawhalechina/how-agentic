@@ -1,7 +1,34 @@
 """将实际回答和文件并排呈现；原始交互可展开查看。"""
 import html
+from itertools import combinations
 import json
+import os
+
 import markdown
+
+
+def valid_result_path(output):
+    """在写入前确认 JSON、行程和结果页使用独立的文件。"""
+    names = ("itinerary.md", "experience.html")
+    # Windows 打开文件时会忽略名称末尾的点和空格。
+    if not output.name or output.name.rstrip(" .").lower() in names:
+        return False
+    if os.name == "nt":
+        reserved = os.path.isreserved(output) if hasattr(os.path, "isreserved") else output.is_reserved()
+        if reserved or ":" in output.name:
+            return False
+
+    paths = [output, *(output.parent / name for name in names)]
+    if any(path.is_dir() for path in paths):
+        return False
+    for first, second in combinations(paths, 2):
+        # resolve 也能检查尚未写出的目标，samefile 还能识别已有文件的硬链接。
+        if first.resolve() == second.resolve():
+            return False
+        if first.exists() and second.exists() and first.samefile(second):
+            return False
+    return True
+
 
 def write_report(output, title, panels):
     def esc(value): return html.escape(str(value))
