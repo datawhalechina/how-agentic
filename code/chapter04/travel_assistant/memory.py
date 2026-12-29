@@ -92,8 +92,10 @@ def build_with_memory(builder, messages, tools, path, user_id, task_id, at=None)
         state.confirm(field, record["value"], record["source"])
         state.values[field]["origin"] = "saved_memory"
         state.values[field]["revision"] = record["revision"]
-    # 本轮明确要求覆盖历史偏好，但不回写长期存储。
-    state.values.update(builder.state.values)
+    # 本轮明确要求覆盖历史偏好，但不回写长期存储，也不沿用持久版本。
+    for field, record in builder.state.values.items():
+        state.values[field] = {**copy.deepcopy(record),
+                               "origin": "current_session", "revision": None}
     # 保存完整历史，但本次输入中的旧读取结果必须使用当前视图。
     view = copy.deepcopy(messages)
     calls = {}

@@ -43,7 +43,7 @@ uv run --locked python run.py --knowledge --memory
 
 重新启动程序后，同一用户与行程范围可继续读取此前确认过的偏好。带可视化对照的完整流程见[实验 4-3](../4-3_conversation_memory/README.md)。
 
-此外，程序区分临时调整与持久记忆：`/walk 2` 仅修改当前会话的任务状态，`--remember "/walk 2"` 为不调用模型的显式保存入口，`--forget walk_km_per_day` 用于撤回步行上限。偏好默认存储在 `workspace/preferences.sqlite`，适用范围由 `config.toml` 的 `scope` 字段指定，也可以通过 `--memory-path` 指定自定义数据库路径，通过 `--memory-at` 按有效时间查询历史记录。
+此外，程序区分临时调整与持久记忆：`/walk 2` 仅修改当前会话的任务状态，`--remember "/walk 2"` 为不调用模型的显式保存入口，`--forget walk_km_per_day` 用于撤回步行上限。合并后的当前状态用 `origin=current_session`、`revision=null` 标记当前会话内、未持久保存的约束（可能来自本轮输入或配置默认值）；未被覆盖的持久偏好保留 `origin=saved_memory` 及其数据库版本。偏好默认存储在 `workspace/preferences.sqlite`，适用范围由 `config.toml` 的 `scope` 字段指定，也可以通过 `--memory-path` 指定自定义数据库路径，通过 `--memory-at` 按有效时间查询历史记录。
 
 ## 替换资料与检索方法
 
