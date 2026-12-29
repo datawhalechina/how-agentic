@@ -1,5 +1,5 @@
 """保存用户明确确认的偏好；用范围和版本选择当前记录。"""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import copy
 from datetime import datetime, timezone
 import json
@@ -25,6 +25,20 @@ def database(path):
             yield connection
     finally:
         connection.close()
+
+
+def has_preference_history(path, user_id, task_id):
+    """回放前只检查范围是否已使用，包括撤回、过期和将来生效的记录。"""
+    path = Path(path).resolve()
+    if not path.is_file():
+        return False
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        # SQLite 查找表名时忽略 ASCII 大小写，sqlite_master.name 的普通比较却区分大小写。
+        if not db.execute("""SELECT 1 FROM sqlite_master
+                             WHERE type='table' AND name='preferences' COLLATE NOCASE""").fetchone():
+            return False
+        return db.execute("SELECT 1 FROM preferences WHERE user_id=? AND task_id=? LIMIT 1",
+                          (user_id, task_id)).fetchone() is not None
 
 
 def timestamp(value=None):

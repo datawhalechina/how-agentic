@@ -34,6 +34,10 @@ uv run --locked --project ../travel_assistant --extra retrieval python run_exper
 
 回放模式的用户消息与确认意图取自 `cases/preference_chat/dialogue.json`，但候选提取、资料检索与最终回答均实时调用模型 API。若模型提取出的候选与预设确认意图不符，程序会直接停止，不会用固定答案替代模型输出。
 
+回放会自动保存、修订和撤回示例偏好。建议直接沿用上面的命令，每次在新的输出目录中创建独立数据库。若指定 `--memory-path`，请使用全新的用户与行程组合。该范围只要有过记录，即使已经撤回或尚未生效，程序也会在调用模型前停止。请勿在回放时同时向同一范围写入偏好。普通交互仍可使用原库继续对话。
+
+在本目录运行 `uv run --locked --project ../travel_assistant python -m unittest -v test_replay_scope`，可离线检查回放范围，无需模型密钥。
+
 ## 读代码
 
 建议按调用顺序阅读：[memory_review.py](../travel_assistant/memory_review.py) 负责从本轮原话收集候选并交由用户确认，确认后调用 [memory.py](../travel_assistant/memory.py) 的 `confirm` 追加记录，`current` 负责按范围筛选当前生效值，`build_with_memory` 负责将其与本轮状态合并后送入上下文组装器。阅读时重点关注撤回标记（`None`）与本轮临时覆盖如何共同决定最终输入，资料检索继续复用前两个实验的模块。
