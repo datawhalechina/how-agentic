@@ -43,4 +43,6 @@ python run.py --brief my-brief.json --run --output runs/my_revision
 | `plan-v2.json`、`review-v2.json` | 发生修订时才产生的新方案与复审 |
 | `summary.json` | 是否修订、最终文字审阅状态及实际请求量 |
 
+每份审阅记录中的 `plan_sha256` 由程序根据送审的分镜方案计算。即使审阅成员在回复中附上了旧版本的标识，复审记录仍对应本次送审的方案。可在本目录运行 `python -m unittest test_storyboard_review`，用固定回复检查初审和复审的版本，无需调用模型。
+
 把通过审阅的两镜连起来读完后，再对照片场的实际素材核查。例如文字写了“水流停下”，镜头素材中能否找到水流消失的那一刻？这一步有助于决定是调整剪点，还是需要补拍。
